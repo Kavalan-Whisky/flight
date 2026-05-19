@@ -51,7 +51,7 @@ export function physicsStep(dt) {
     for (let i = 0; i < spec.engines; i++) {
         const dead = STATE.engineFail[i] || fuelOut;
         const tgt = dead ? 0 : targetN1;
-        const rate = STATE.engineN1[i] < tgt ? 0.25 : (dead ? 0.4 : 0.45);
+        const rate = STATE.engineN1[i] < tgt ? 1.5 : (dead ? 0.4 : 0.45);
         STATE.engineN1[i] += (tgt - STATE.engineN1[i]) * Math.min(1, rate * dt);
     }
     const avgN1 = STATE.engineN1.slice(0, spec.engines).reduce((a, b) => a + b, 0) / spec.engines;
@@ -62,7 +62,7 @@ export function physicsStep(dt) {
     // higher cruise ceiling. Derate is also softened so high-speed thrust holds.
     const THRUST_BOOST = 1.9;
     const perEngineThrustMax = (spec.thrustN / spec.engines) * THRUST_BOOST;
-    const speedDerate = (1 - Math.min(0.22, speed / 450));
+    const speedDerate = (1 - Math.min(0.18, speed / 500));
     const lateralOffsets = engineLayout(spec);
     let totalThrust = 0;
     let yawMomentN_m = 0;
