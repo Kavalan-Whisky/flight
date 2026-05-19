@@ -305,6 +305,13 @@
                 <button id="tod-fast" class="tod-btn">60x</button>
                 <button id="tod-vfast" class="tod-btn">600x</button>
             </div>
+            <div style="opacity:0.7;font-size:11px;margin-top:6px;">WEATHER</div>
+            <div style="display:flex;gap:4px;">
+                <button id="wx-clear" class="tod-btn">CLR</button>
+                <button id="wx-scattered" class="tod-btn">SCT</button>
+                <button id="wx-broken" class="tod-btn">BKN</button>
+                <button id="wx-rain" class="tod-btn">RAIN</button>
+            </div>
         </div>
 
         <div id="aircraft-select" class="panel">
@@ -419,8 +426,11 @@
                 lengthM: 39.5,
                 heightM: 12.5,
                 engines: 2,
+                fuelCapKg: 20800,
+                fuelBurnKgs: 0.95,    // per engine at max thrust
                 liveryColor: 0xf5f5f5,
                 stripeColor: 0x1a4d8f,
+                livery: { airline: 'UNITED', primary: '#1a3a72', accent: '#a5b8d4', body: '#f5f5f5' },
             },
             '747': {
                 name: 'B747-400',
@@ -434,9 +444,12 @@
                 lengthM: 70.7,
                 heightM: 19.4,
                 engines: 4,
+                fuelCapKg: 174000,
+                fuelBurnKgs: 0.85,
                 liveryColor: 0xffffff,
                 stripeColor: 0xc81d2a,
                 hasUpperDeck: true,
+                livery: { airline: 'KLM', primary: '#71aed3', accent: '#1e4a78', body: '#ffffff' },
             },
             '777': {
                 name: 'B777-300ER',
@@ -450,8 +463,11 @@
                 lengthM: 73.9,
                 heightM: 18.5,
                 engines: 2,
+                fuelCapKg: 145540,
+                fuelBurnKgs: 2.2,
                 liveryColor: 0xeeeeee,
                 stripeColor: 0x2a5d3e,
+                livery: { airline: 'EMIRATES', primary: '#d71920', accent: '#c8a45a', body: '#ffffff' },
             },
             '787': {
                 name: 'B787-9',
@@ -465,10 +481,51 @@
                 lengthM: 62.8,
                 heightM: 17.0,
                 engines: 2,
+                fuelCapKg: 126200,
+                fuelBurnKgs: 1.4,
                 liveryColor: 0xe8eef4,
                 stripeColor: 0x2d6cb4,
+                livery: { airline: 'ANA', primary: '#003b8e', accent: '#c8a45a', body: '#f5f5f5' },
             },
         };
+
+        // -------- Procedural livery texture for fuselage
+        function makeLiveryTexture(spec) {
+            const c = document.createElement('canvas');
+            c.width = 2048; c.height = 256;
+            const g = c.getContext('2d');
+            const liv = spec.livery;
+            // Body
+            g.fillStyle = liv.body;
+            g.fillRect(0, 0, c.width, c.height);
+            // Belly stripe (bottom of cylinder = top half of canvas when V wraps; we'll use top)
+            g.fillStyle = liv.accent;
+            g.fillRect(0, 200, c.width, 56);
+            // Cheatline through windows
+            g.fillStyle = liv.primary;
+            g.fillRect(0, 100, c.width, 14);
+            // Secondary thin stripe
+            g.fillStyle = liv.accent;
+            g.fillRect(0, 118, c.width, 4);
+            // Airline titles — large
+            g.fillStyle = liv.primary;
+            g.font = 'bold 90px Helvetica, Arial, sans-serif';
+            g.textBaseline = 'middle';
+            const title = liv.airline;
+            const titleW = g.measureText(title).width;
+            // Two repeats so the wrap shows it from both sides
+            g.fillText(title, c.width * 0.18, 60);
+            g.fillText(title, c.width * 0.68, 60);
+            // Registration tag near tail
+            g.fillStyle = liv.primary;
+            g.font = 'bold 36px Helvetica, Arial, sans-serif';
+            g.fillText('N' + spec.name.replace(/[^0-9]/g, '').slice(0,4) + 'BA', c.width * 0.92, 175);
+            const tex = new THREE.CanvasTexture(c);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.anisotropy = 8;
+            tex.wrapS = THREE.RepeatWrapping;
+            return tex;
+        }
 
         // Physics constants
         const G = 9.80665;                  // m/s^2
@@ -510,6 +567,17 @@
             // Time of day (0..1 = midnight..midnight; 0.5 = noon)
             timeOfDay: 0.42,
             timeScale: 0,        // seconds of sim time per real second; 0 = paused
+            // Weather: 'clear' | 'scattered' | 'broken' | 'rain'
+            weather: 'scattered',
+            // Cockpit mouse-look (radians, additive to nose direction)
+            lookYaw: 0,
+            lookPitch: 0,
+            // Fuel
+            fuelKg: 0,           // initialized per aircraft
+            fuelStartKg: 0,
+            // Per-engine state (asymmetric thrust)
+            engineN1: [1, 1, 1, 1],
+            engineFail: [false, false, false, false],
             // Autopilot
             ap: {
                 masterOn: false,
@@ -909,15 +977,18 @@
             }
         }
 
-        // Clouds — billboarded soft sprites at varying altitudes
+        // Clouds — billboarded soft sprites at varying altitudes.
+        // A dense layer between 800-1800m so you actually fly through them.
         const clouds = new THREE.Group();
+        const cloudLayer = new THREE.Group();
+        const cloudTex = makeCloudTexture();
         {
             const cloudMat = new THREE.SpriteMaterial({
                 color: 0xffffff,
                 opacity: 0.85,
                 transparent: true,
                 depthWrite: false,
-                map: makeCloudTexture(),
+                map: cloudTex,
             });
             for (let i = 0; i < 120; i++) {
                 const s = new THREE.Sprite(cloudMat);
@@ -929,7 +1000,104 @@
                 clouds.add(s);
             }
             scene.add(clouds);
+
+            // Dense flyable layer
+            const layerMat = new THREE.SpriteMaterial({
+                color: 0xffffff, opacity: 0.55, transparent: true, depthWrite: false, map: cloudTex,
+            });
+            for (let i = 0; i < 800; i++) {
+                const s = new THREE.Sprite(layerMat);
+                // Random position in big disc
+                const r = Math.sqrt(Math.random()) * 7000;
+                const a = Math.random() * Math.PI * 2;
+                const scale = 80 + Math.random() * 220;
+                s.scale.set(scale, scale * 0.7, 1);
+                s.position.set(Math.cos(a) * r, 800 + Math.random() * 1000, Math.sin(a) * r);
+                cloudLayer.add(s);
+            }
+            scene.add(cloudLayer);
         }
+
+        // -------- Rain particle system: line segments around camera
+        const RAIN = { mesh: null, positions: null, velocities: null, count: 6000, active: false };
+        {
+            const positions = new Float32Array(RAIN.count * 2 * 3);
+            const velocities = new Float32Array(RAIN.count);
+            for (let i = 0; i < RAIN.count; i++) {
+                const x = (Math.random() - 0.5) * 600;
+                const y = Math.random() * 200;
+                const z = (Math.random() - 0.5) * 600;
+                positions[i*6+0] = x; positions[i*6+1] = y;       positions[i*6+2] = z;
+                positions[i*6+3] = x; positions[i*6+4] = y - 2.5; positions[i*6+5] = z;
+                velocities[i] = 35 + Math.random() * 25;
+            }
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            const mat = new THREE.LineBasicMaterial({ color: 0xbcd0e0, transparent: true, opacity: 0.45 });
+            const rainMesh = new THREE.LineSegments(geo, mat);
+            rainMesh.frustumCulled = false;
+            rainMesh.visible = false;
+            scene.add(rainMesh);
+            RAIN.mesh = rainMesh;
+            RAIN.positions = positions;
+            RAIN.velocities = velocities;
+        }
+
+        function setWeather(mode) {
+            STATE.weather = mode;
+            // Cloud-layer density via opacity & visibility toggle
+            const layerMat = cloudLayer.children[0] && cloudLayer.children[0].material;
+            if (mode === 'clear') {
+                cloudLayer.visible = false;
+                clouds.visible = true;
+                if (layerMat) layerMat.opacity = 0;
+                scene.fog.density = 0.00008;
+                scene.background.setHex(0x8ec5e8);
+                RAIN.active = false; RAIN.mesh.visible = false;
+            } else if (mode === 'scattered') {
+                cloudLayer.visible = true; clouds.visible = true;
+                if (layerMat) layerMat.opacity = 0.55;
+                scene.fog.density = 0.00008;
+                RAIN.active = false; RAIN.mesh.visible = false;
+            } else if (mode === 'broken') {
+                cloudLayer.visible = true; clouds.visible = true;
+                if (layerMat) layerMat.opacity = 0.9;
+                scene.fog.density = 0.00018;
+                RAIN.active = false; RAIN.mesh.visible = false;
+            } else if (mode === 'rain') {
+                cloudLayer.visible = true; clouds.visible = true;
+                if (layerMat) layerMat.opacity = 0.95;
+                scene.fog.density = 0.00040;
+                scene.background.setHex(0x4a5560);
+                RAIN.active = true; RAIN.mesh.visible = true;
+            }
+        }
+
+        function updateRain(dt) {
+            if (!RAIN.active) return;
+            const pos = RAIN.positions;
+            const vel = RAIN.velocities;
+            const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+            for (let i = 0; i < RAIN.count; i++) {
+                let y0 = pos[i*6+1];
+                let y1 = pos[i*6+4];
+                const drop = vel[i] * dt;
+                y0 -= drop; y1 -= drop;
+                // Recycle when below "ground" of the local rain volume
+                if (y0 < cy - 100) {
+                    const x = cx + (Math.random() - 0.5) * 500;
+                    const z = cz + (Math.random() - 0.5) * 500;
+                    y0 = cy + 150;
+                    y1 = y0 - 2.5;
+                    pos[i*6+0] = x; pos[i*6+2] = z;
+                    pos[i*6+3] = x; pos[i*6+5] = z;
+                }
+                pos[i*6+1] = y0;
+                pos[i*6+4] = y1;
+            }
+            RAIN.mesh.geometry.attributes.position.needsUpdate = true;
+        }
+        setWeather('scattered');
         function makeCloudTexture() {
             const c = document.createElement('canvas');
             c.width = c.height = 128;
@@ -975,8 +1143,10 @@
             SURFACES.fans.length = 0;
             aircraft.add(gearGroup);
 
-            // Materials
+            // Materials — fuselage gets a procedural livery texture (airline titles + stripes)
+            const liveryTex = makeLiveryTexture(spec);
             const hull = new THREE.MeshStandardMaterial({ color: spec.liveryColor, roughness: 0.45, metalness: 0.35 });
+            const fuseMat = new THREE.MeshStandardMaterial({ map: liveryTex, roughness: 0.45, metalness: 0.35 });
             const stripe = new THREE.MeshStandardMaterial({ color: spec.stripeColor, roughness: 0.4, metalness: 0.3 });
             const dark = new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.55, metalness: 0.4 });
             const glass = new THREE.MeshStandardMaterial({ color: 0x101820, roughness: 0.05, metalness: 0.9 });
@@ -989,10 +1159,12 @@
 
             // ---------------- Fuselage: cylinder + tapered nose & tail cones
             const fuse = new THREE.Mesh(
-                new THREE.CylinderGeometry(FR, FR, L * 0.72, 28, 1, false),
-                hull
+                new THREE.CylinderGeometry(FR, FR, L * 0.72, 32, 1, false),
+                fuseMat
             );
             fuse.rotation.x = Math.PI / 2;
+            // Orient livery so the airline name reads upright (top of cylinder = "up")
+            fuse.rotation.y = -Math.PI / 2;
             fuse.castShadow = fuse.receiveShadow = true;
             aircraft.add(fuse);
 
@@ -1014,16 +1186,6 @@
             tailCone.position.z = L * 0.36 + L * 0.11;
             tailCone.castShadow = true;
             aircraft.add(tailCone);
-
-            // Cheatline (stripe along fuselage)
-            const stripeMesh = new THREE.Mesh(
-                new THREE.CylinderGeometry(FR * 1.001, FR * 1.001, L * 0.72, 28, 1, true, -0.25, 0.5),
-                stripe
-            );
-            stripeMesh.rotation.x = Math.PI / 2;
-            stripeMesh.rotation.z = Math.PI;  // place band along belly/side
-            stripeMesh.position.y = -FR * 0.05;
-            aircraft.add(stripeMesh);
 
             // Cockpit windows — dark band at the nose
             const cockpit = new THREE.Mesh(
@@ -1585,14 +1747,18 @@
                 camera.up.set(0, 1, 0);
                 camera.lookAt(aircraft.position);
             } else if (STATE.cameraMode === 1) {
-                // Cockpit view
+                // Cockpit view with mouse-look offset
                 const spec = STATE.spec;
                 const offset = new THREE.Vector3(0, spec.heightM * 0.18, -spec.lengthM * 0.42);
                 offset.applyQuaternion(aircraft.quaternion);
                 camera.position.copy(aircraft.position).add(offset);
-                const look = NOSE_LOCAL.clone().applyQuaternion(aircraft.quaternion).multiplyScalar(50);
+                // Local look direction starts as nose (-Z), then yaw around local Y and pitch around local X
+                const lookLocal = new THREE.Vector3(0, 0, -1);
+                lookLocal.applyAxisAngle(new THREE.Vector3(1, 0, 0), STATE.lookPitch);
+                lookLocal.applyAxisAngle(new THREE.Vector3(0, 1, 0), STATE.lookYaw);
+                const lookWorld = lookLocal.applyQuaternion(aircraft.quaternion).multiplyScalar(80);
                 camera.up.copy(UP_LOCAL).applyQuaternion(aircraft.quaternion);
-                camera.lookAt(aircraft.position.clone().add(look));
+                camera.lookAt(camera.position.clone().add(lookWorld));
             } else {
                 // Tower / fixed wide
                 camera.position.set(120, 30, -120);
@@ -1937,6 +2103,33 @@
         document.getElementById('tod-vfast').addEventListener('click', () => setTimeScale(600, 'tod-vfast'));
         setTimeScale(0, 'tod-pause');
 
+        function setWxBtn(mode, btnId) {
+            setWeather(mode);
+            for (const id of ['wx-clear','wx-scattered','wx-broken','wx-rain']) {
+                document.getElementById(id).classList.toggle('on', id === btnId);
+            }
+        }
+        document.getElementById('wx-clear').addEventListener('click',     () => setWxBtn('clear', 'wx-clear'));
+        document.getElementById('wx-scattered').addEventListener('click', () => setWxBtn('scattered', 'wx-scattered'));
+        document.getElementById('wx-broken').addEventListener('click',    () => setWxBtn('broken', 'wx-broken'));
+        document.getElementById('wx-rain').addEventListener('click',      () => setWxBtn('rain', 'wx-rain'));
+        setWxBtn('scattered', 'wx-scattered');
+
+        // -------- Mouse-look in cockpit (pointer lock on canvas click in cockpit mode)
+        renderer.domElement.addEventListener('click', () => {
+            if (STATE.cameraMode === 1 && document.pointerLockElement !== renderer.domElement) {
+                renderer.domElement.requestPointerLock();
+            }
+        });
+        addEventListener('mousemove', (ev) => {
+            if (document.pointerLockElement === renderer.domElement) {
+                STATE.lookYaw   -= ev.movementX * 0.002;
+                STATE.lookPitch -= ev.movementY * 0.002;
+                STATE.lookPitch = THREE.MathUtils.clamp(STATE.lookPitch, -1.0, 1.0);
+                STATE.lookYaw   = THREE.MathUtils.clamp(STATE.lookYaw,   -1.8, 1.8);
+            }
+        });
+
         // =====================================================================
         // Autopilot / autothrottle
         // =====================================================================
@@ -2239,6 +2432,7 @@
             }
             updateAITraffic(dt);
             updateSky(dt);
+            updateRain(dt);
             // Keep TOD slider visually in sync when sim-time is advancing
             if (STATE.timeScale > 0) {
                 const slider = document.getElementById('tod-slider');
