@@ -134,6 +134,29 @@
             width: 80px; height: 30px; pointer-events: none;
         }
 
+        #wind {
+            top: 70px; right: 16px;
+            background: rgba(0,15,30,0.75);
+            border: 1px solid rgba(0,255,136,0.35);
+            padding: 8px 12px;
+            border-radius: 4px;
+            font-size: 13px;
+            text-align: right;
+            min-width: 130px;
+        }
+        #audio-btn {
+            top: 160px; right: 16px;
+            background: rgba(0,15,30,0.75);
+            color: var(--hud-green);
+            border: 1px solid rgba(0,255,136,0.35);
+            padding: 6px 10px;
+            border-radius: 4px;
+            font-family: inherit; font-size: 12px;
+            cursor: pointer;
+            letter-spacing: 0.5px;
+        }
+        #audio-btn.on { background: rgba(0,80,40,0.85); color: #fff; box-shadow: 0 0 8px rgba(0,255,136,0.4); }
+
         /* Stall warning overlay flash */
         #stall-flash {
             position: absolute; inset: 0; pointer-events: none;
@@ -201,9 +224,18 @@
         <div id="status">
             <div class="light" id="lt-gear">GEAR</div>
             <div class="light" id="lt-flaps">FLAPS</div>
+            <div class="light" id="lt-spoil">SPLR</div>
             <div class="light" id="lt-stall">STALL</div>
             <div class="light" id="lt-overspd">OVERSPEED</div>
         </div>
+
+        <div id="wind" class="panel">
+            <div style="opacity:0.7;font-size:11px;">WIND</div>
+            <div><span id="wind-dir">000</span>°/<span id="wind-spd">0</span> kt</div>
+            <div style="opacity:0.7;font-size:11px;margin-top:4px;">GLD <span id="wind-gld">0</span> kt</div>
+        </div>
+
+        <button id="audio-btn" class="panel" title="Toggle sound">&#x1F50A; AUDIO OFF</button>
 
         <div id="aircraft-select" class="panel">
             <label>AIRCRAFT TYPE</label>
@@ -326,6 +358,7 @@
             flapsNotch: 0,         // 0..4
             gearDown: true,
             brakes: false,
+            spoilersDeployed: false,
             crashed: false,
             cameraMode: 0,         // 0 chase, 1 cockpit, 2 tower
             // Kinematics (world-frame, meters / m·s^-1)
@@ -334,6 +367,17 @@
             aoaDeg: 0,
             verticalSpeedFpm: 0,
             machNumber: 0,
+            iasKt: 0,
+            // Wind
+            windSteady: new THREE.Vector3(-4, 0, -2),  // ~9 kt from ~060°
+            windGust:   new THREE.Vector3(0, 0, 0),
+            gustPhase:  Math.random() * 1000,
+            // Surface deflections (commanded, smoothed) for visual animation
+            elevDeflect: 0,
+            aileronDeflect: 0,
+            rudderDeflect: 0,
+            // Audio
+            audioOn: false,
         };
 
         const FLAPS = [
@@ -548,6 +592,13 @@
         // Sub-groups so we can animate them
         const gearGroup = new THREE.Group();   aircraft.add(gearGroup);
         const flapGroups = [];                 // animated flap surfaces
+        const SURFACES = {
+            aileronL: null, aileronR: null,
+            elevL: null,    elevR: null,
+            rudder: null,
+            spoilers: [],
+            fans: [],
+        };
 
         function buildAircraft(typeKey) {
             const spec = AIRCRAFT[typeKey];
@@ -556,6 +607,10 @@
             while (aircraft.children.length) aircraft.remove(aircraft.children[0]);
             gearGroup.clear();
             flapGroups.length = 0;
+            SURFACES.aileronL = SURFACES.aileronR = null;
+            SURFACES.elevL = SURFACES.elevR = SURFACES.rudder = null;
+            SURFACES.spoilers.length = 0;
+            SURFACES.fans.length = 0;
             aircraft.add(gearGroup);
 
             // Materials
@@ -673,15 +728,44 @@
                 winglet.rotation.z = side * -0.15;
                 aircraft.add(winglet);
 
-                // Flaps (animated)
+                // Flaps (animated) — inboard trailing edge
+                const flapHinge = new THREE.Group();
+                const flapHingeZ = -wingChordRoot * 0.2 + sweep * 0.45 + wingChordRoot * 0.7;
+                flapHinge.position.set(side * halfSpan * 0.35, -FR * 0.3, flapHingeZ);
                 const flap = new THREE.Mesh(
                     new THREE.BoxGeometry(halfSpan * 0.55, 0.15, wingChordRoot * 0.22),
                     dark
                 );
-                const hingeZ = -wingChordRoot * 0.2 + sweep * 0.45 + wingChordRoot * 0.78;
-                flap.position.set(side * halfSpan * 0.35, -FR * 0.3, hingeZ);
-                aircraft.add(flap);
-                flapGroups.push(flap);
+                flap.position.z = wingChordRoot * 0.11; // trailing-edge offset from hinge
+                flapHinge.add(flap);
+                aircraft.add(flapHinge);
+                flapGroups.push(flapHinge);
+
+                // Ailerons — outboard trailing edge, deflect opposite per side
+                const ailHinge = new THREE.Group();
+                const ailX = side * halfSpan * 0.78;
+                const ailZ = -wingChordRoot * 0.2 + (Math.abs(ailX) / halfSpan) * sweep + wingChordTip * 0.6;
+                ailHinge.position.set(ailX, -FR * 0.28, ailZ);
+                const ail = new THREE.Mesh(
+                    new THREE.BoxGeometry(halfSpan * 0.22, 0.1, wingChordTip * 0.45),
+                    dark
+                );
+                ail.position.z = wingChordTip * 0.22;
+                ailHinge.add(ail);
+                aircraft.add(ailHinge);
+                if (side < 0) SURFACES.aileronL = ailHinge; else SURFACES.aileronR = ailHinge;
+
+                // Spoilers — top of wing, pop up after touchdown
+                const spoilHinge = new THREE.Group();
+                spoilHinge.position.set(side * halfSpan * 0.4, -FR * 0.18, flapHingeZ - wingChordRoot * 0.18);
+                const spoil = new THREE.Mesh(
+                    new THREE.BoxGeometry(halfSpan * 0.4, 0.08, wingChordRoot * 0.12),
+                    dark
+                );
+                spoil.position.z = wingChordRoot * 0.06;
+                spoilHinge.add(spoil);
+                aircraft.add(spoilHinge);
+                SURFACES.spoilers.push(spoilHinge);
 
                 // Engines — under-wing nacelles
                 const engCount = spec.engines === 4 ? 2 : 1;
@@ -697,21 +781,43 @@
                     nacelle.castShadow = true;
                     aircraft.add(nacelle);
 
-                    // Engine fan face (dark) and intake lip (chrome)
-                    const fan = new THREE.Mesh(
+                    // Engine fan face (dark) and intake lip (chrome) + spinning blade spider
+                    const fanFace = new THREE.Mesh(
                         new THREE.CircleGeometry(FR * 0.32, 18),
                         dark
                     );
-                    fan.position.copy(nacelle.position);
-                    fan.position.z -= L * 0.045;
-                    fan.lookAt(fan.position.x, fan.position.y, fan.position.z - 1);
-                    aircraft.add(fan);
+                    fanFace.position.copy(nacelle.position);
+                    fanFace.position.z -= L * 0.045;
+                    fanFace.lookAt(fanFace.position.x, fanFace.position.y, fanFace.position.z - 1);
+                    aircraft.add(fanFace);
+
+                    // Spinning blade disc: a few thin blades on a hub.
+                    const fanSpin = new THREE.Group();
+                    fanSpin.position.copy(fanFace.position);
+                    fanSpin.position.z -= 0.02;
+                    const hub = new THREE.Mesh(new THREE.SphereGeometry(FR * 0.07, 10, 8), chrome);
+                    fanSpin.add(hub);
+                    const bladeMat = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.4, metalness: 0.7 });
+                    const bladeCount = 6;
+                    for (let bi = 0; bi < bladeCount; bi++) {
+                        const blade = new THREE.Mesh(
+                            new THREE.BoxGeometry(FR * 0.06, FR * 0.55, 0.04),
+                            bladeMat
+                        );
+                        blade.position.y = FR * 0.18;
+                        const wrap = new THREE.Group();
+                        wrap.rotation.z = (bi / bladeCount) * Math.PI * 2;
+                        wrap.add(blade);
+                        fanSpin.add(wrap);
+                    }
+                    aircraft.add(fanSpin);
+                    SURFACES.fans.push(fanSpin);
 
                     const lip = new THREE.Mesh(
                         new THREE.TorusGeometry(FR * 0.34, 0.08, 8, 24),
                         chrome
                     );
-                    lip.position.copy(fan.position);
+                    lip.position.copy(fanFace.position);
                     aircraft.add(lip);
 
                     // Pylon
@@ -726,9 +832,9 @@
 
             // ---------------- Empennage: horizontal + vertical stabilizers
             const tailZ = L * 0.34;
-            // Horizontal stab
+            const hsSpan = B * 0.36;
+            // Horizontal stab + elevators
             for (const side of [-1, 1]) {
-                const hsSpan = B * 0.36;
                 const hsShape = new THREE.Shape();
                 hsShape.moveTo(0, 0);
                 hsShape.lineTo(side * hsSpan / 2, hsSpan * 0.25);
@@ -741,6 +847,20 @@
                 hs.position.set(0, FR * 0.4, tailZ);
                 hs.castShadow = true;
                 aircraft.add(hs);
+
+                // Elevator
+                const elevHinge = new THREE.Group();
+                const elevX = side * hsSpan * 0.28;
+                const elevZ = tailZ + (Math.abs(elevX) / (hsSpan / 2)) * (hsSpan * 0.25) + L * 0.045;
+                elevHinge.position.set(elevX, FR * 0.42, elevZ);
+                const elev = new THREE.Mesh(
+                    new THREE.BoxGeometry(hsSpan * 0.42, 0.1, L * 0.025),
+                    dark
+                );
+                elev.position.z = L * 0.013;
+                elevHinge.add(elev);
+                aircraft.add(elevHinge);
+                if (side < 0) SURFACES.elevL = elevHinge; else SURFACES.elevR = elevHinge;
             }
             // Vertical stab
             const vsShape = new THREE.Shape();
@@ -760,6 +880,18 @@
             vsStripe.position.set(0.16, FR * 0.3 + L * 0.11, tailZ - L * 0.005);
             vsStripe.rotation.y = Math.PI / 2;
             aircraft.add(vsStripe);
+
+            // Rudder — pivots around vertical axis at trailing edge of fin
+            const rudderHinge = new THREE.Group();
+            rudderHinge.position.set(0, FR * 0.3 + L * 0.05, tailZ + L * 0.05);
+            const rudder = new THREE.Mesh(
+                new THREE.BoxGeometry(0.12, L * 0.18, L * 0.04),
+                dark
+            );
+            rudder.position.z = L * 0.02;
+            rudderHinge.add(rudder);
+            aircraft.add(rudderHinge);
+            SURFACES.rudder = rudderHinge;
 
             // ---------------- Landing gear (retractable)
             // Nose gear
@@ -871,17 +1003,34 @@
             const up    = UP_LOCAL.clone().applyQuaternion(aircraft.quaternion);
             const right = RIGHT_LOCAL.clone().applyQuaternion(aircraft.quaternion);
 
-            // Airspeed & relative wind
             const vel = STATE.velocity;
-            const speed = vel.length();                              // m/s TAS (no wind)
             const wheelH = wheelClearance(spec);
             const onGround = aircraft.position.y <= wheelH + 0.05;
 
-            // Angle of attack: signed angle between velocity and nose, measured in nose/up plane.
-            // Positive AoA = velocity is below body-forward axis (wind hits underside of wing).
+            // -------- Wind: steady layer + smoothly varying gusts.
+            // Gust intensity scales with altitude (mechanical turbulence near surface
+            // is approximated by stronger gusts below ~500m, then steady jet aloft).
+            STATE.gustPhase += dt;
+            const altM = aircraft.position.y;
+            const lowAltTurb = THREE.MathUtils.clamp(1 - altM / 500, 0, 1);
+            const gustAmp = 1.5 + lowAltTurb * 3.0;
+            STATE.windGust.set(
+                Math.sin(STATE.gustPhase * 0.71) * gustAmp,
+                Math.sin(STATE.gustPhase * 1.13 + 1.5) * gustAmp * 0.4,
+                Math.cos(STATE.gustPhase * 0.59 + 0.7) * gustAmp
+            );
+            const wind = STATE.windSteady.clone().add(STATE.windGust);
+
+            // Air-relative velocity drives all aerodynamics
+            const airVel = vel.clone().sub(wind);
+            const speed = airVel.length();   // TAS in m/s
+            STATE.iasKt = speed * MS_TO_KT;
+
+            // Angle of attack: signed angle between AIR velocity and nose, in nose/up plane.
+            // Positive AoA = wind hits underside of wing.
             let aoaRad = 0;
             if (speed > 1) {
-                const v = vel.clone().normalize();
+                const v = airVel.clone().normalize();
                 const vForward = v.dot(nose);
                 const vBodyDown = -v.dot(up);
                 aoaRad = Math.atan2(vBodyDown, vForward);
@@ -898,10 +1047,9 @@
             const thrust = Math.max(0, thrustAvail) * (1 - Math.min(0.35, speed / 320));
 
             // Air density (simple ISA approximation up to ~11 km)
-            const altM = aircraft.position.y;
             const rho = RHO_SL * Math.exp(-altM / 9296);
 
-            // Dynamic pressure
+            // Dynamic pressure (uses TAS)
             const q = 0.5 * rho * speed * speed;
 
             // Lift coefficient
@@ -917,26 +1065,35 @@
                 const over = Math.abs(aoaRad) - aoaStall;
                 cl = Math.sign(aoaRad) * Math.max(0, clMax - over * 3.0);
             }
-            const stalling = Math.abs(aoaRad) > aoaStall && speed * MS_TO_KT < spec.vStallKt * 1.2;
 
-            // Drag coefficient
-            const cd0 = 0.022 + flap.dragK + (STATE.gearDown ? 0.025 : 0);
+            // Ground effect: lift augmentation when height-above-ground < wingspan.
+            // Approximation per McCormick: ΔCL_factor ≈ 1 + (1 - 1.32(h/b)) for h/b<1.
+            const agl = Math.max(0, aircraft.position.y - terrainHeight(aircraft.position.x, aircraft.position.z));
+            const hOverB = agl / spec.wingspanM;
+            const geFactor = hOverB < 1.0 ? (1 + (1 - Math.min(1, 1.32 * hOverB)) * 0.35) : 1.0;
+            cl *= geFactor;
+
+            // Drag coefficient (parasite + flap + gear + spoilers + induced)
+            const spoilerDrag = STATE.spoilersDeployed ? 0.05 : 0;
+            const cd0 = 0.022 + flap.dragK + (STATE.gearDown ? 0.025 : 0) + spoilerDrag;
             const aspectRatio = (spec.wingspanM * spec.wingspanM) / spec.wingAreaM2;
-            const k = 1 / (Math.PI * aspectRatio * 0.78);
-            const cd = cd0 + k * cl * cl;
+            const oswald = 0.78 / Math.max(0.5, geFactor); // ground effect also lowers induced drag
+            const k = 1 / (Math.PI * aspectRatio * oswald);
+            const cd = cd0 + k * cl * cl + (STATE.spoilersDeployed ? -0.6 * Math.max(0, cl) * 0 : 0);
+
+            // Spoilers also dump lift when deployed
+            if (STATE.spoilersDeployed) cl *= 0.4;
 
             // Forces
             const liftMag = cl * q * spec.wingAreaM2;
             const dragMag = cd * q * spec.wingAreaM2;
 
-            // Drag opposes velocity
-            const drag = vel.clone();
+            // Drag opposes AIR velocity (so a tailwind reduces drag, etc.)
+            const drag = airVel.clone();
             if (speed > 0.001) drag.multiplyScalar(-dragMag / speed); else drag.set(0,0,0);
 
-            // Lift perpendicular to velocity, in the aircraft's symmetry plane.
-            // Direction = (right × velocity).normalize() — this lies in the nose/up plane.
-            // Sign is carried by the (signed) lift coefficient via aoaRad.
-            const lift = right.clone().cross(vel);
+            // Lift perpendicular to air-velocity, in the aircraft's symmetry plane.
+            const lift = right.clone().cross(airVel);
             if (lift.lengthSq() > 1e-6) lift.normalize().multiplyScalar(liftMag);
             else lift.set(0, 0, 0);
 
@@ -1006,6 +1163,34 @@
             if (input.ctrl)  STATE.throttle = Math.max(0, STATE.throttle - 0.35 * dt);
             STATE.brakes = !!input.b;
 
+            // Auto-deploy spoilers (speedbrake) on touchdown with brakes
+            if (onGround && STATE.brakes && speed > 5) STATE.spoilersDeployed = true;
+            if (!onGround || speed < 3) STATE.spoilersDeployed = false;
+
+            // -------- Animate moving surfaces (smoothed toward commanded deflection)
+            const targetElev = (input.w ? 0.45 : 0) + (input.s ? -0.45 : 0);   // rad
+            const targetAil  = (input.a ? 0.4  : 0) + (input.d ? -0.4  : 0);
+            const targetRud  = (input.q ? 0.4  : 0) + (input.e ? -0.4  : 0);
+            STATE.elevDeflect    += (targetElev - STATE.elevDeflect)    * Math.min(1, 8 * dt);
+            STATE.aileronDeflect += (targetAil  - STATE.aileronDeflect) * Math.min(1, 10 * dt);
+            STATE.rudderDeflect  += (targetRud  - STATE.rudderDeflect)  * Math.min(1, 8 * dt);
+
+            if (SURFACES.elevL)   SURFACES.elevL.rotation.x   = -STATE.elevDeflect;
+            if (SURFACES.elevR)   SURFACES.elevR.rotation.x   = -STATE.elevDeflect;
+            if (SURFACES.aileronL) SURFACES.aileronL.rotation.x = -STATE.aileronDeflect;
+            if (SURFACES.aileronR) SURFACES.aileronR.rotation.x =  STATE.aileronDeflect;
+            if (SURFACES.rudder)  SURFACES.rudder.rotation.y  = -STATE.rudderDeflect;
+
+            // Spinning fans — visual RPS scales with N1
+            const fanSpeed = (1 + STATE.n1 * 28) * Math.PI * 2; // rad/s
+            for (const f of SURFACES.fans) f.rotation.z += fanSpeed * dt;
+
+            // Spoiler deployment animation
+            const spoilTarget = STATE.spoilersDeployed ? -0.9 : 0;
+            for (const s of SURFACES.spoilers) {
+                s.rotation.x += (spoilTarget - s.rotation.x) * Math.min(1, 6 * dt);
+            }
+
             // Animate gear & flaps
             const gearTarget = STATE.gearDown ? 1 : 0;
             gearGroup.scale.y += (gearTarget - gearGroup.scale.y) * Math.min(1, 1.2 * dt);
@@ -1055,19 +1240,114 @@
         }
 
         // =====================================================================
+        // Audio — Web Audio API engine whine, wind rush, gear/flap motors
+        // =====================================================================
+        const AUDIO = {
+            ctx: null, master: null,
+            engOsc: null, engGain: null, engHi: null, engHiGain: null,
+            windSrc: null, windGain: null, windFilter: null,
+            rumbleSrc: null, rumbleGain: null,
+        };
+        function initAudio() {
+            if (AUDIO.ctx) return;
+            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            AUDIO.ctx = ctx;
+            AUDIO.master = ctx.createGain();
+            AUDIO.master.gain.value = 0.7;
+            AUDIO.master.connect(ctx.destination);
+
+            // Low engine drone (sawtooth)
+            AUDIO.engOsc = ctx.createOscillator();
+            AUDIO.engOsc.type = 'sawtooth';
+            AUDIO.engOsc.frequency.value = 60;
+            AUDIO.engGain = ctx.createGain();
+            AUDIO.engGain.gain.value = 0;
+            const engLP = ctx.createBiquadFilter();
+            engLP.type = 'lowpass'; engLP.frequency.value = 600;
+            AUDIO.engOsc.connect(engLP).connect(AUDIO.engGain).connect(AUDIO.master);
+            AUDIO.engOsc.start();
+
+            // High whine (square, harmonic of N1)
+            AUDIO.engHi = ctx.createOscillator();
+            AUDIO.engHi.type = 'square';
+            AUDIO.engHi.frequency.value = 400;
+            AUDIO.engHiGain = ctx.createGain();
+            AUDIO.engHiGain.gain.value = 0;
+            const hiBP = ctx.createBiquadFilter();
+            hiBP.type = 'bandpass'; hiBP.frequency.value = 1200; hiBP.Q.value = 3;
+            AUDIO.engHi.connect(hiBP).connect(AUDIO.engHiGain).connect(AUDIO.master);
+            AUDIO.engHi.start();
+
+            // White-noise wind rush
+            const bufSize = ctx.sampleRate * 2;
+            const noiseBuf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+            const data = noiseBuf.getChannelData(0);
+            for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+            AUDIO.windSrc = ctx.createBufferSource();
+            AUDIO.windSrc.buffer = noiseBuf;
+            AUDIO.windSrc.loop = true;
+            AUDIO.windFilter = ctx.createBiquadFilter();
+            AUDIO.windFilter.type = 'lowpass'; AUDIO.windFilter.frequency.value = 400;
+            AUDIO.windGain = ctx.createGain();
+            AUDIO.windGain.gain.value = 0;
+            AUDIO.windSrc.connect(AUDIO.windFilter).connect(AUDIO.windGain).connect(AUDIO.master);
+            AUDIO.windSrc.start();
+
+            // Low-frequency rumble (engine vibration)
+            AUDIO.rumbleSrc = ctx.createBufferSource();
+            AUDIO.rumbleSrc.buffer = noiseBuf;
+            AUDIO.rumbleSrc.loop = true;
+            const rumLP = ctx.createBiquadFilter();
+            rumLP.type = 'lowpass'; rumLP.frequency.value = 90;
+            AUDIO.rumbleGain = ctx.createGain();
+            AUDIO.rumbleGain.gain.value = 0;
+            AUDIO.rumbleSrc.connect(rumLP).connect(AUDIO.rumbleGain).connect(AUDIO.master);
+            AUDIO.rumbleSrc.start();
+        }
+        function updateAudio() {
+            if (!AUDIO.ctx || !STATE.audioOn) return;
+            const t = AUDIO.ctx.currentTime;
+            const n1 = STATE.n1;
+            const engFreq = 35 + n1 * 175;
+            AUDIO.engOsc.frequency.setTargetAtTime(engFreq, t, 0.15);
+            AUDIO.engGain.gain.setTargetAtTime(THREE.MathUtils.clamp(n1 * 0.18, 0, 0.22), t, 0.15);
+            AUDIO.engHi.frequency.setTargetAtTime(engFreq * 6, t, 0.15);
+            AUDIO.engHiGain.gain.setTargetAtTime(THREE.MathUtils.clamp((n1 - 0.4) * 0.08, 0, 0.06), t, 0.15);
+            const ias = STATE.iasKt;
+            AUDIO.windGain.gain.setTargetAtTime(THREE.MathUtils.clamp((ias - 40) / 320, 0, 0.35), t, 0.2);
+            AUDIO.windFilter.frequency.setTargetAtTime(300 + Math.min(1500, ias * 6), t, 0.2);
+            AUDIO.rumbleGain.gain.setTargetAtTime(THREE.MathUtils.clamp(n1 * 0.12, 0, 0.14), t, 0.2);
+        }
+        document.getElementById('audio-btn').addEventListener('click', () => {
+            STATE.audioOn = !STATE.audioOn;
+            const btn = document.getElementById('audio-btn');
+            if (STATE.audioOn) {
+                initAudio();
+                AUDIO.ctx.resume();
+                btn.classList.add('on');
+                btn.innerHTML = '\u{1F50A} AUDIO ON';
+            } else {
+                if (AUDIO.ctx) AUDIO.ctx.suspend();
+                btn.classList.remove('on');
+                btn.innerHTML = '\u{1F50A} AUDIO OFF';
+            }
+        });
+
+        // =====================================================================
         // HUD updates
         // =====================================================================
         const adiBall = document.getElementById('adi-ball');
         const stallFlash = document.getElementById('stall-flash');
         const ltGear = document.getElementById('lt-gear');
         const ltFlaps = document.getElementById('lt-flaps');
+        const ltSpoil = document.getElementById('lt-spoil');
         const ltStall = document.getElementById('lt-stall');
         const ltOver = document.getElementById('lt-overspd');
 
         let stallBlink = 0;
         function updateHUD(dt) {
             const spec = STATE.spec;
-            const ias = STATE.velocity.length() * MS_TO_KT;
+            const ias = STATE.iasKt;     // air-relative (computed in physics step)
             const altFt = aircraft.position.y * M_TO_FT;
 
             document.getElementById('hud-speed').innerText = Math.max(0, Math.round(ias));
@@ -1112,6 +1392,18 @@
                 stallFlash.classList.remove('on');
             }
             ltOver.classList.toggle('warn', ias > spec.vMaxKt);
+            ltSpoil.classList.toggle('on', STATE.spoilersDeployed);
+
+            // Wind readout: direction is FROM (meteorological), opposite of vector
+            const w = STATE.windSteady;
+            const windMag = w.length() * MS_TO_KT;
+            const windFromRad = Math.atan2(-w.x, -w.z);
+            const windFromDeg = ((windFromRad * 180 / Math.PI) + 360) % 360;
+            document.getElementById('wind-dir').innerText = String(Math.round(windFromDeg)).padStart(3, '0');
+            document.getElementById('wind-spd').innerText = Math.round(windMag);
+            // Ground speed = world velocity over ground
+            const gsKt = Math.sqrt(STATE.velocity.x * STATE.velocity.x + STATE.velocity.z * STATE.velocity.z) * MS_TO_KT;
+            document.getElementById('wind-gld').innerText = Math.round(gsKt);
         }
 
         // =====================================================================
@@ -1128,6 +1420,7 @@
             }
             updateCamera(dt);
             updateHUD(dt);
+            updateAudio();
             renderer.render(scene, camera);
         }
         requestAnimationFrame((t) => { lastT = t; loop(t); });
