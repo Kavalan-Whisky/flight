@@ -192,6 +192,18 @@ export function physicsStep(dt) {
     if (input.q) aircraft.rotateOnAxis(UP_LOCAL,    -yawRate   * dt);
     if (input.e) aircraft.rotateOnAxis(UP_LOCAL,     yawRate   * dt);
 
+    // Auto-rotation on takeoff roll: once past V_R, raise the nose so the wing
+    // builds enough AOA to leave the ground. Pushing the stick forward (S) or
+    // applying brakes overrides this so the player still has full authority.
+    const VrMs = spec.vStallKt * 1.12 / MS_TO_KT;
+    if (onGround && speed > VrMs && !input.s && !STATE.brakes) {
+        const pitchNow = Math.asin(THREE.MathUtils.clamp(nose.y, -1, 1));
+        const pitchTarget = 0.17; // ~10° nose-up
+        if (pitchNow < pitchTarget) {
+            aircraft.rotateOnAxis(RIGHT_LOCAL, 0.6 * dt);
+        }
+    }
+
     const bank = Math.atan2(right.y, Math.sqrt(right.x * right.x + right.z * right.z));
     if (Math.abs(bank) > 0.03 && speed > 10) {
         const turnRate = (G * Math.tan(bank)) / Math.max(speed, 30);
