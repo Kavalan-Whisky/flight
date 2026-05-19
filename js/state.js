@@ -18,7 +18,7 @@ export const AIRCRAFT = {
     '737': {
         name: 'B737-800',
         massKg: 79000, thrustN: 2 * 117000,
-        wingAreaM2: 124.6, vCruiseKt: 453, vMaxKt: 620, vStallKt: 108,
+        wingAreaM2: 124.6, vCruiseKt: 453, vMaxKt: 320, vStallKt: 108,
         wingspanM: 35.8, lengthM: 39.5, heightM: 12.5, engines: 2,
         fuelCapKg: 20800, fuelBurnKgs: 0.95,
         liveryColor: 0xf5f5f5, stripeColor: 0x1a4d8f,
@@ -27,7 +27,7 @@ export const AIRCRAFT = {
     '747': {
         name: 'B747-400',
         massKg: 396890, thrustN: 4 * 252000,
-        wingAreaM2: 541.2, vCruiseKt: 490, vMaxKt: 640, vStallKt: 140,
+        wingAreaM2: 541.2, vCruiseKt: 490, vMaxKt: 320, vStallKt: 140,
         wingspanM: 64.4, lengthM: 70.7, heightM: 19.4, engines: 4,
         fuelCapKg: 174000, fuelBurnKgs: 0.85,
         liveryColor: 0xffffff, stripeColor: 0xc81d2a, hasUpperDeck: true,
@@ -36,7 +36,7 @@ export const AIRCRAFT = {
     '777': {
         name: 'B777-300ER',
         massKg: 351530, thrustN: 2 * 513000,
-        wingAreaM2: 436.8, vCruiseKt: 490, vMaxKt: 650, vStallKt: 130,
+        wingAreaM2: 436.8, vCruiseKt: 490, vMaxKt: 320, vStallKt: 130,
         wingspanM: 64.8, lengthM: 73.9, heightM: 18.5, engines: 2,
         fuelCapKg: 145540, fuelBurnKgs: 2.2,
         liveryColor: 0xeeeeee, stripeColor: 0x2a5d3e,
@@ -45,7 +45,7 @@ export const AIRCRAFT = {
     '787': {
         name: 'B787-9',
         massKg: 254000, thrustN: 2 * 320000,
-        wingAreaM2: 360.5, vCruiseKt: 488, vMaxKt: 650, vStallKt: 125,
+        wingAreaM2: 360.5, vCruiseKt: 488, vMaxKt: 320, vStallKt: 125,
         wingspanM: 60.1, lengthM: 62.8, heightM: 17.0, engines: 2,
         fuelCapKg: 126200, fuelBurnKgs: 1.4,
         liveryColor: 0xe8eef4, stripeColor: 0x2d6cb4,

@@ -133,6 +133,18 @@ export function physicsStep(dt) {
     const accel = totalForce.divideScalar(massNow);
 
     vel.addScaledVector(accel, dt);
+
+    // Hard airspeed cap: max IAS = 320 kt regardless of throttle setting.
+    // Compute the new air-relative velocity, clamp its magnitude, then convert
+    // back to world velocity by re-adding the wind so a tailwind still gives
+    // higher ground speed.
+    const V_MAX_MS = 320 / MS_TO_KT;
+    const airAfter = vel.clone().sub(wind);
+    if (airAfter.length() > V_MAX_MS) {
+        airAfter.setLength(V_MAX_MS);
+        vel.copy(airAfter).add(wind);
+    }
+
     aircraft.position.addScaledVector(vel, dt);
 
     // Ground interaction
