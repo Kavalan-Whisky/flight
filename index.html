@@ -220,21 +220,27 @@
         #audio-btn.on { background: rgba(0,80,40,0.85); color: #fff; box-shadow: 0 0 8px rgba(0,255,136,0.4); }
 
         #time-panel {
-            top: 16px; left: 16px;
+            top: 110px; left: 50%; transform: translateX(-50%);
             background: rgba(0,15,30,0.78);
             border: 1px solid rgba(0,255,136,0.35);
-            padding: 8px 10px;
+            padding: 5px 10px;
             border-radius: 4px;
-            font-size: 12px;
-            min-width: 160px;
+            font-size: 11px;
+            display: flex; align-items: center; gap: 8px;
+            white-space: nowrap;
         }
+        #time-panel .tp-block { display: flex; align-items: center; gap: 4px; }
+        #time-panel .tp-label { opacity: 0.7; font-size: 10px; letter-spacing: 0.5px; }
+        #time-panel .tp-btns  { display: flex; gap: 2px; }
+        #time-panel .tp-sep   { width: 1px; height: 16px; background: rgba(0,255,136,0.2); }
         #time-panel .tod-btn {
-            flex: 1; background: #001020; color: var(--hud-green);
-            border: 1px solid rgba(0,255,136,0.3); padding: 2px 4px;
+            background: #001020; color: var(--hud-green);
+            border: 1px solid rgba(0,255,136,0.3); padding: 2px 6px;
             font-family: inherit; font-size: 10px; cursor: pointer;
         }
         #time-panel .tod-btn.on { background: rgba(0,80,40,0.85); color: #fff; }
-        #tod-clock { color: var(--hud-amber); font-weight: bold; font-size: 14px; }
+        #time-panel #tod-slider { width: 90px; }
+        #tod-clock { color: var(--hud-amber); font-weight: bold; font-size: 13px; }
 
         #fps-panel {
             top: 16px; left: 50%; transform: translateX(-50%);
@@ -327,22 +333,22 @@
         <button id="audio-btn" class="panel" title="Toggle sound">&#x1F50A; AUDIO OFF</button>
 
         <div id="time-panel" class="panel">
-            <div style="opacity:0.7;font-size:11px;">TIME OF DAY</div>
-            <div><span id="tod-clock">12:00</span></div>
-            <input id="tod-slider" type="range" min="0" max="1" step="0.001" value="0.42" style="width:140px;">
-            <div style="display:flex;gap:4px;margin-top:4px;">
-                <button id="tod-pause" class="tod-btn">PAUSE</button>
-                <button id="tod-slow" class="tod-btn">1x</button>
-                <button id="tod-fast" class="tod-btn">60x</button>
-                <button id="tod-vfast" class="tod-btn">600x</button>
-            </div>
-            <div style="opacity:0.7;font-size:11px;margin-top:6px;">WEATHER</div>
-            <div style="display:flex;gap:4px;">
-                <button id="wx-clear" class="tod-btn">CLR</button>
+            <span class="tp-block"><span class="tp-label">TIME</span><span id="tod-clock">12:00</span></span>
+            <input id="tod-slider" type="range" min="0" max="1" step="0.001" value="0.42">
+            <span class="tp-btns">
+                <button id="tod-pause"  class="tod-btn">PAUSE</button>
+                <button id="tod-slow"   class="tod-btn">1x</button>
+                <button id="tod-fast"   class="tod-btn">60x</button>
+                <button id="tod-vfast"  class="tod-btn">600x</button>
+            </span>
+            <span class="tp-sep"></span>
+            <span class="tp-label">WX</span>
+            <span class="tp-btns">
+                <button id="wx-clear"     class="tod-btn">CLR</button>
                 <button id="wx-scattered" class="tod-btn">SCT</button>
-                <button id="wx-broken" class="tod-btn">BKN</button>
-                <button id="wx-rain" class="tod-btn">RAIN</button>
-            </div>
+                <button id="wx-broken"    class="tod-btn">BKN</button>
+                <button id="wx-rain"      class="tod-btn">RAIN</button>
+            </span>
         </div>
 
         <div id="aircraft-select" class="panel">
