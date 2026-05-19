@@ -57,9 +57,12 @@ export function physicsStep(dt) {
     const avgN1 = STATE.engineN1.slice(0, spec.engines).reduce((a, b) => a + b, 0) / spec.engines;
     STATE.n1 = avgN1;
 
-    // Per-engine thrust + asymmetric yaw
-    const perEngineThrustMax = spec.thrustN / spec.engines;
-    const speedDerate = (1 - Math.min(0.35, speed / 320));
+    // Per-engine thrust + asymmetric yaw. THRUST_BOOST trades a bit of realism
+    // for a more responsive feel — bigger boot in the back at takeoff and a
+    // higher cruise ceiling. Derate is also softened so high-speed thrust holds.
+    const THRUST_BOOST = 1.9;
+    const perEngineThrustMax = (spec.thrustN / spec.engines) * THRUST_BOOST;
+    const speedDerate = (1 - Math.min(0.22, speed / 450));
     const lateralOffsets = engineLayout(spec);
     let totalThrust = 0;
     let yawMomentN_m = 0;
