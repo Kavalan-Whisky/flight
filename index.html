@@ -236,6 +236,16 @@
         #time-panel .tod-btn.on { background: rgba(0,80,40,0.85); color: #fff; }
         #tod-clock { color: var(--hud-amber); font-weight: bold; font-size: 14px; }
 
+        #fps-panel {
+            top: 16px; left: 50%; transform: translateX(-50%);
+            margin-top: 64px;
+            background: rgba(0,15,30,0.6);
+            border: 1px solid rgba(0,255,136,0.3);
+            padding: 2px 8px;
+            font-size: 11px;
+            color: var(--hud-amber);
+            border-radius: 3px;
+        }
         /* Stall warning overlay flash */
         #stall-flash {
             position: absolute; inset: 0; pointer-events: none;
@@ -434,6 +444,7 @@
         </div>
 
         <div id="stall-flash"></div>
+        <div id="fps-panel" class="panel">FPS <span id="fps-num">--</span></div>
     </div>
 
     <script type="importmap">
@@ -778,16 +789,21 @@
             tarmac.receiveShadow = true;
             scene.add(tarmac);
 
-            // Centerline dashes
+            // Centerline dashes — instanced for cheap draw cost
             const dashCount = 60;
             const dashGeo = new THREE.PlaneGeometry(0.6, 18);
             const dashMat = new THREE.MeshStandardMaterial({ color: 0xfafafa, emissive: 0x101010, roughness: 0.6 });
+            const dashInst = new THREE.InstancedMesh(dashGeo, dashMat, dashCount);
+            const tmpM = new THREE.Matrix4();
+            const tmpEuler = new THREE.Euler(-Math.PI / 2, 0, 0);
+            const tmpQuat = new THREE.Quaternion().setFromEuler(tmpEuler);
+            const tmpScale = new THREE.Vector3(1, 1, 1);
             for (let i = 0; i < dashCount; i++) {
-                const d = new THREE.Mesh(dashGeo, dashMat);
-                d.rotation.x = -Math.PI / 2;
-                d.position.set(0, 0.07, -150 + i * 45);
-                scene.add(d);
+                tmpM.compose(new THREE.Vector3(0, 0.07, -150 + i * 45), tmpQuat, tmpScale);
+                dashInst.setMatrixAt(i, tmpM);
             }
+            dashInst.instanceMatrix.needsUpdate = true;
+            scene.add(dashInst);
             // Thresholds (piano keys)
             for (let i = 0; i < 8; i++) {
                 const key = new THREE.Mesh(
@@ -2127,6 +2143,15 @@
                 }
                 // Strobe blink every ~1.2s
                 ac.userData.strobe.visible = (Math.floor(t * 1.4) % 3) === 0;
+
+                // LOD: hide small detail meshes (engines, stab stripe, nav lights) far from camera
+                const distToCam = ac.position.distanceTo(camera.position);
+                const farLod = distToCam > 3000;
+                for (let ci = 0; ci < ac.children.length; ci++) {
+                    const child = ac.children[ci];
+                    // Keep first 3 children always (fuselage + nose + tail cones)
+                    if (ci >= 3) child.visible = !farLod || child === ac.userData.strobe;
+                }
             }
         }
         addAITraffic();
@@ -2613,33 +2638,59 @@
         rebuildEngineButtons();
 
         // =====================================================================
-        // Main loop
+        // Main loop — fixed-step physics (60Hz), variable-rate rendering
         // =====================================================================
+        const FIXED_DT = 1 / 60;
+        let physicsAccum = 0;
+        let fpsFrames = 0;
+        let fpsLastT = performance.now();
+        let fpsValue = 0;
+        const fpsEl = document.getElementById('fps-num');
+
         function loop(t) {
             requestAnimationFrame(loop);
-            const dt = Math.min(0.05, (t - lastT) / 1000);
+            const realDt = Math.min(0.1, (t - lastT) / 1000);
             lastT = t;
-            if (!STATE.crashed) {
-                autopilotStep(dt);
-                physicsStep(dt);
-                gpwsStep(dt);
-            } else {
-                STATE.velocity.multiplyScalar(Math.pow(0.5, dt));
+
+            // Fixed-step physics (with a cap of 4 sub-steps to avoid spiral-of-death)
+            physicsAccum += realDt;
+            let steps = 0;
+            while (physicsAccum >= FIXED_DT && steps < 4) {
+                if (!STATE.crashed) {
+                    autopilotStep(FIXED_DT);
+                    physicsStep(FIXED_DT);
+                    gpwsStep(FIXED_DT);
+                } else {
+                    STATE.velocity.multiplyScalar(Math.pow(0.5, FIXED_DT));
+                }
+                physicsAccum -= FIXED_DT;
+                steps++;
             }
-            updateAITraffic(dt);
-            updateSky(dt);
-            updateRain(dt);
-            // Keep TOD slider visually in sync when sim-time is advancing
+            if (steps === 4) physicsAccum = 0;
+
+            // Visual / non-physics updates use real time
+            updateAITraffic(realDt);
+            updateSky(realDt);
+            updateRain(realDt);
             if (STATE.timeScale > 0) {
                 const slider = document.getElementById('tod-slider');
                 if (slider) slider.value = STATE.timeOfDay;
             }
-            updateCamera(dt);
-            updateHUD(dt);
+            updateCamera(realDt);
+            updateHUD(realDt);
             updateAudio();
             renderer.render(scene, camera);
+
+            // FPS sampling — refresh display ~2x/sec
+            fpsFrames++;
+            if (t - fpsLastT > 500) {
+                fpsValue = Math.round((fpsFrames * 1000) / (t - fpsLastT));
+                if (fpsEl) fpsEl.innerText = fpsValue;
+                fpsFrames = 0;
+                fpsLastT = t;
+            }
         }
-        requestAnimationFrame((t) => { lastT = t; loop(t); });
+        requestAnimationFrame((t) => { lastT = t; fpsLastT = t; loop(t); });
 
         // Resize
         addEventListener('resize', () => {
