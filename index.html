@@ -198,6 +198,23 @@
         }
         #audio-btn.on { background: rgba(0,80,40,0.85); color: #fff; box-shadow: 0 0 8px rgba(0,255,136,0.4); }
 
+        #time-panel {
+            top: 16px; left: 16px;
+            background: rgba(0,15,30,0.78);
+            border: 1px solid rgba(0,255,136,0.35);
+            padding: 8px 10px;
+            border-radius: 4px;
+            font-size: 12px;
+            min-width: 160px;
+        }
+        #time-panel .tod-btn {
+            flex: 1; background: #001020; color: var(--hud-green);
+            border: 1px solid rgba(0,255,136,0.3); padding: 2px 4px;
+            font-family: inherit; font-size: 10px; cursor: pointer;
+        }
+        #time-panel .tod-btn.on { background: rgba(0,80,40,0.85); color: #fff; }
+        #tod-clock { color: var(--hud-amber); font-weight: bold; font-size: 14px; }
+
         /* Stall warning overlay flash */
         #stall-flash {
             position: absolute; inset: 0; pointer-events: none;
@@ -277,6 +294,18 @@
         </div>
 
         <button id="audio-btn" class="panel" title="Toggle sound">&#x1F50A; AUDIO OFF</button>
+
+        <div id="time-panel" class="panel">
+            <div style="opacity:0.7;font-size:11px;">TIME OF DAY</div>
+            <div><span id="tod-clock">12:00</span></div>
+            <input id="tod-slider" type="range" min="0" max="1" step="0.001" value="0.42" style="width:140px;">
+            <div style="display:flex;gap:4px;margin-top:4px;">
+                <button id="tod-pause" class="tod-btn">PAUSE</button>
+                <button id="tod-slow" class="tod-btn">1x</button>
+                <button id="tod-fast" class="tod-btn">60x</button>
+                <button id="tod-vfast" class="tod-btn">600x</button>
+            </div>
+        </div>
 
         <div id="aircraft-select" class="panel">
             <label>AIRCRAFT TYPE</label>
@@ -478,6 +507,9 @@
             rudderDeflect: 0,
             // Audio
             audioOn: false,
+            // Time of day (0..1 = midnight..midnight; 0.5 = noon)
+            timeOfDay: 0.42,
+            timeScale: 0,        // seconds of sim time per real second; 0 = paused
             // Autopilot
             ap: {
                 masterOn: false,
@@ -602,6 +634,16 @@
         terrain.receiveShadow = true;
         scene.add(terrain);
 
+        // WORLD: shared references for night/day illumination
+        const WORLD = {
+            runwayEdgeLights: [],
+            approachLights: [],
+            terminalWindows: [],
+            beaconLights: [],
+            taxiwayLights: [],
+            buildingMat: null,
+        };
+
         // Runway (3000m x 45m) — centerline along +Z, threshold at origin
         const RUNWAY_LEN = 3000, RUNWAY_WID = 45;
         {
@@ -638,14 +680,216 @@
                 key2.position.z = RUNWAY_LEN - 220;
                 scene.add(key2);
             }
-            // Runway edge lights
-            const lightMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            // Runway edge lights (per-instance material so we can dim by time of day)
+            const edgeGeo = new THREE.SphereGeometry(0.5, 6, 6);
             for (let z = -150; z < RUNWAY_LEN - 200; z += 60) {
                 for (const side of [-1, 1]) {
-                    const l = new THREE.Mesh(new THREE.SphereGeometry(0.4, 6, 6), lightMat);
+                    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+                    const l = new THREE.Mesh(edgeGeo, mat);
                     l.position.set(side * (RUNWAY_WID / 2 + 1), 0.4, z);
                     scene.add(l);
+                    WORLD.runwayEdgeLights.push(mat);
                 }
+            }
+            // Threshold green lights at the approach end
+            for (let i = 0; i < 10; i++) {
+                const mat = new THREE.MeshBasicMaterial({ color: 0x20ff20 });
+                const l = new THREE.Mesh(edgeGeo, mat);
+                l.position.set(-22 + i * 5, 0.4, -150);
+                scene.add(l);
+                WORLD.runwayEdgeLights.push(mat);
+            }
+            // Runway-end red lights at the far end
+            for (let i = 0; i < 10; i++) {
+                const mat = new THREE.MeshBasicMaterial({ color: 0xff2020 });
+                const l = new THREE.Mesh(edgeGeo, mat);
+                l.position.set(-22 + i * 5, 0.4, RUNWAY_LEN - 200);
+                scene.add(l);
+                WORLD.runwayEdgeLights.push(mat);
+            }
+        }
+
+        // -------- Approach lighting system (ALSF-style centerline + crossbar)
+        {
+            const alsMat = () => new THREE.MeshBasicMaterial({ color: 0xffffff });
+            for (let i = 1; i <= 24; i++) {
+                const z = -150 - i * 30;
+                const mat = alsMat();
+                WORLD.approachLights.push(mat);
+                const l = new THREE.Mesh(new THREE.SphereGeometry(0.55, 6, 6), mat);
+                l.position.set(0, 0.4, z);
+                scene.add(l);
+                // Crossbar at 300m
+                if (i === 10) {
+                    for (let k = -3; k <= 3; k++) {
+                        if (k === 0) continue;
+                        const m2 = alsMat();
+                        WORLD.approachLights.push(m2);
+                        const b = new THREE.Mesh(new THREE.SphereGeometry(0.45, 6, 6), m2);
+                        b.position.set(k * 4, 0.4, z);
+                        scene.add(b);
+                    }
+                }
+            }
+            // PAPI - 4 lights to the left of touchdown zone
+            for (let i = 0; i < 4; i++) {
+                const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+                WORLD.runwayEdgeLights.push(mat);
+                const l = new THREE.Mesh(new THREE.SphereGeometry(0.5, 6, 6), mat);
+                l.position.set(-RUNWAY_WID/2 - 8, 0.6, -100 + i * 5);
+                scene.add(l);
+            }
+        }
+
+        // -------- Parallel taxiway (alpha) running alongside runway
+        {
+            const tw = new THREE.Mesh(
+                new THREE.PlaneGeometry(25, RUNWAY_LEN - 100),
+                new THREE.MeshStandardMaterial({ color: 0x2c2f33, roughness: 0.95 })
+            );
+            tw.rotation.x = -Math.PI / 2;
+            tw.position.set(RUNWAY_WID / 2 + 80, 0.04, RUNWAY_LEN / 2 - 200);
+            tw.receiveShadow = true;
+            scene.add(tw);
+            // Yellow centerline
+            const ycMat = new THREE.MeshStandardMaterial({ color: 0xe8c200, emissive: 0x202000, roughness: 0.6 });
+            for (let z = -100; z < RUNWAY_LEN - 250; z += 8) {
+                const d = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 4), ycMat);
+                d.rotation.x = -Math.PI / 2;
+                d.position.set(RUNWAY_WID / 2 + 80, 0.06, z);
+                scene.add(d);
+            }
+            // Connecting bridges to runway
+            for (const z of [50, 800, 1600, 2400]) {
+                const c = new THREE.Mesh(
+                    new THREE.PlaneGeometry(80, 25),
+                    new THREE.MeshStandardMaterial({ color: 0x2c2f33, roughness: 0.95 })
+                );
+                c.rotation.x = -Math.PI / 2;
+                c.position.set(RUNWAY_WID / 2 + 40, 0.04, z);
+                c.receiveShadow = true;
+                scene.add(c);
+            }
+            // Blue taxiway edge lights
+            for (let z = -100; z < RUNWAY_LEN - 250; z += 30) {
+                for (const side of [-1, 1]) {
+                    const mat = new THREE.MeshBasicMaterial({ color: 0x4060ff });
+                    const l = new THREE.Mesh(new THREE.SphereGeometry(0.3, 6, 6), mat);
+                    l.position.set(RUNWAY_WID / 2 + 80 + side * 13, 0.3, z);
+                    scene.add(l);
+                    WORLD.taxiwayLights.push(mat);
+                }
+            }
+        }
+
+        // -------- Crossing runway (08/26, east-west)
+        {
+            const crossLen = 2400, crossWid = 45;
+            const tarmac2 = new THREE.Mesh(
+                new THREE.PlaneGeometry(crossLen, crossWid + 8),
+                new THREE.MeshStandardMaterial({ color: 0x222428, roughness: 0.95 })
+            );
+            tarmac2.rotation.x = -Math.PI / 2;
+            tarmac2.position.set(0, 0.045, 600);
+            tarmac2.receiveShadow = true;
+            scene.add(tarmac2);
+            const dashMat2 = new THREE.MeshStandardMaterial({ color: 0xfafafa, roughness: 0.6 });
+            for (let i = 0; i < 40; i++) {
+                const d = new THREE.Mesh(new THREE.PlaneGeometry(18, 0.6), dashMat2);
+                d.rotation.x = -Math.PI / 2;
+                d.position.set(-1100 + i * 55, 0.07, 600);
+                scene.add(d);
+            }
+            // Edge lights white
+            for (let x = -1180; x < 1200; x += 60) {
+                for (const sgn of [-1, 1]) {
+                    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+                    const l = new THREE.Mesh(new THREE.SphereGeometry(0.4, 6, 6), mat);
+                    l.position.set(x, 0.4, 600 + sgn * (crossWid / 2 + 1));
+                    scene.add(l);
+                    WORLD.runwayEdgeLights.push(mat);
+                }
+            }
+        }
+
+        // -------- Terminal building with apron and lit windows
+        {
+            const apron = new THREE.Mesh(
+                new THREE.PlaneGeometry(420, 180),
+                new THREE.MeshStandardMaterial({ color: 0x44464a, roughness: 0.9 })
+            );
+            apron.rotation.x = -Math.PI / 2;
+            apron.position.set(220, 0.04, -300);
+            apron.receiveShadow = true;
+            scene.add(apron);
+
+            // Main terminal body
+            const termMat = new THREE.MeshStandardMaterial({ color: 0xb8bdc4, roughness: 0.75 });
+            const terminal = new THREE.Mesh(new THREE.BoxGeometry(380, 22, 50), termMat);
+            terminal.position.set(220, 11, -400);
+            terminal.castShadow = terminal.receiveShadow = true;
+            scene.add(terminal);
+
+            // Curved roof accent
+            const roof = new THREE.Mesh(
+                new THREE.CylinderGeometry(28, 28, 380, 24, 1, true, 0, Math.PI),
+                new THREE.MeshStandardMaterial({ color: 0xe2e4e8, roughness: 0.5, metalness: 0.3 })
+            );
+            roof.rotation.z = Math.PI / 2;
+            roof.position.set(220, 22, -400);
+            scene.add(roof);
+
+            // Windows: emissive strip along terminal facade
+            const winMat = new THREE.MeshStandardMaterial({
+                color: 0x223040, emissive: 0xffd97a, emissiveIntensity: 0.0, roughness: 0.4
+            });
+            WORLD.terminalWindows.push(winMat);
+            for (let i = 0; i < 30; i++) {
+                const w = new THREE.Mesh(new THREE.PlaneGeometry(8, 4), winMat);
+                w.position.set(220 - 180 + i * 12, 14, -400 + 25.1);
+                scene.add(w);
+            }
+
+            // Jet bridges: small angled corridors
+            for (let i = 0; i < 5; i++) {
+                const bridge = new THREE.Mesh(
+                    new THREE.BoxGeometry(4, 5, 30),
+                    new THREE.MeshStandardMaterial({ color: 0xcccfd4, roughness: 0.7 })
+                );
+                bridge.position.set(80 + i * 70, 6, -355);
+                scene.add(bridge);
+            }
+
+            // Control tower
+            const towBase = new THREE.Mesh(
+                new THREE.CylinderGeometry(4, 6, 40, 12),
+                termMat
+            );
+            towBase.position.set(120, 20, -440);
+            towBase.castShadow = true;
+            scene.add(towBase);
+            const towCab = new THREE.Mesh(
+                new THREE.CylinderGeometry(8, 7, 6, 16),
+                new THREE.MeshStandardMaterial({ color: 0x1a2538, emissive: 0xffe070, emissiveIntensity: 0.0, roughness: 0.3, metalness: 0.5 })
+            );
+            WORLD.terminalWindows.push(towCab.material);
+            towCab.position.set(120, 43, -440);
+            scene.add(towCab);
+            // Rotating beacon on top
+            const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.6, 8, 8), new THREE.MeshBasicMaterial({ color: 0x40ff80 }));
+            beacon.position.set(120, 48, -440);
+            scene.add(beacon);
+            WORLD.beaconLights.push(beacon);
+
+            // Hangars on the far side of apron
+            for (let i = 0; i < 3; i++) {
+                const hangar = new THREE.Mesh(
+                    new THREE.BoxGeometry(80, 28, 90),
+                    new THREE.MeshStandardMaterial({ color: 0x9aa3ab, roughness: 0.8 })
+                );
+                hangar.position.set(320 + i * 90, 14, -230);
+                hangar.castShadow = hangar.receiveShadow = true;
+                scene.add(hangar);
             }
         }
 
@@ -1452,6 +1696,248 @@
         });
 
         // =====================================================================
+        // AI traffic — simple airliners following scripted paths
+        // =====================================================================
+        const AI_TRAFFIC = [];
+        function makeAiAirliner(liveryColor, stripeColor) {
+            const g = new THREE.Group();
+            const hull = new THREE.MeshStandardMaterial({ color: liveryColor, roughness: 0.5, metalness: 0.3 });
+            const stripe = new THREE.MeshStandardMaterial({ color: stripeColor, roughness: 0.5 });
+            const dark = new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.5, metalness: 0.4 });
+            // Fuselage
+            const L = 38, FR = 2.2;
+            const fuse = new THREE.Mesh(new THREE.CylinderGeometry(FR, FR, L*0.7, 20), hull);
+            fuse.rotation.x = Math.PI / 2; fuse.castShadow = true; g.add(fuse);
+            const nose = new THREE.Mesh(new THREE.ConeGeometry(FR, L*0.18, 18), hull);
+            nose.rotation.x = -Math.PI/2; nose.position.z = -L*0.43; g.add(nose);
+            const tail = new THREE.Mesh(new THREE.ConeGeometry(FR, L*0.22, 18), hull);
+            tail.rotation.x = -Math.PI/2; tail.position.z = L*0.46; g.add(tail);
+            // Wings
+            const wing = new THREE.Mesh(new THREE.BoxGeometry(36, 0.4, 4.5), hull);
+            wing.position.set(0, -FR*0.3, 0); wing.castShadow = true; g.add(wing);
+            // Engines
+            for (const side of [-1, 1]) {
+                const n = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 0.95, 3, 12), hull);
+                n.rotation.x = Math.PI/2;
+                n.position.set(side * 7, -FR*0.85, -1);
+                g.add(n);
+            }
+            // Vertical stab + stripe
+            const vs = new THREE.Mesh(new THREE.BoxGeometry(0.3, 6, 4), hull);
+            vs.position.set(0, FR + 3, L*0.34); g.add(vs);
+            const vsS = new THREE.Mesh(new THREE.PlaneGeometry(3, 4), stripe);
+            vsS.rotation.y = Math.PI/2; vsS.position.set(0.2, FR + 3, L*0.34); g.add(vsS);
+            // Horizontal stab
+            const hs = new THREE.Mesh(new THREE.BoxGeometry(14, 0.3, 2.5), hull);
+            hs.position.set(0, FR + 0.3, L*0.4); g.add(hs);
+            // Nav lights
+            const rL = new THREE.Mesh(new THREE.SphereGeometry(0.4, 6, 6), new THREE.MeshBasicMaterial({ color: 0xff2020 }));
+            const gL = new THREE.Mesh(new THREE.SphereGeometry(0.4, 6, 6), new THREE.MeshBasicMaterial({ color: 0x20ff20 }));
+            rL.position.set(-18, -FR*0.3, 0); gL.position.set(18, -FR*0.3, 0);
+            g.add(rL, gL);
+            // Strobe (white) — we toggle visibility in update
+            const strobe = new THREE.Mesh(new THREE.SphereGeometry(0.5, 6, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+            strobe.position.set(0, FR + 6.5, L*0.34);
+            g.add(strobe);
+            g.userData.strobe = strobe;
+            return g;
+        }
+
+        function addAITraffic() {
+            // Holding pattern circling 3 nm east of field at FL080
+            const hold = makeAiAirliner(0xeeeeee, 0xc81d2a);
+            hold.userData = { type: 'hold', t: 0, strobe: hold.userData.strobe };
+            scene.add(hold); AI_TRAFFIC.push(hold);
+
+            // Traffic pattern downwind for rwy 36 at 1500 ft
+            const pattern = makeAiAirliner(0xe8eef4, 0x2d6cb4);
+            pattern.userData = { type: 'pattern', t: 240, strobe: pattern.userData.strobe };
+            scene.add(pattern); AI_TRAFFIC.push(pattern);
+
+            // Departure climbing out of crossing runway
+            const dep = makeAiAirliner(0xffffff, 0x2a5d3e);
+            dep.userData = { type: 'depart', t: 30, strobe: dep.userData.strobe };
+            scene.add(dep); AI_TRAFFIC.push(dep);
+        }
+        function updateAITraffic(dt) {
+            for (const ac of AI_TRAFFIC) {
+                ac.userData.t += dt;
+                const t = ac.userData.t;
+                if (ac.userData.type === 'hold') {
+                    const radius = 1800, period = 90;
+                    const a = (t / period) * Math.PI * 2;
+                    const cx = 3500, cz = 0, alt = 2400;
+                    ac.position.set(cx + Math.cos(a) * radius, alt, cz + Math.sin(a) * radius);
+                    // Tangent direction
+                    const dir = new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
+                    ac.lookAt(ac.position.clone().add(dir));
+                    ac.rotateY(Math.PI);   // model nose is +Z in this build
+                    ac.rotation.z = 0.35;  // banked left
+                } else if (ac.userData.type === 'pattern') {
+                    // Rectangular pattern: downwind south, base, final, takeoff, crosswind
+                    const period = 240;
+                    const phase = (t % period) / period;
+                    let x, z, alt = 460, hdg;
+                    if (phase < 0.35) {
+                        // downwind: fly south parallel to runway
+                        const u = phase / 0.35;
+                        x = 1200; z = 3000 - u * 4000; hdg = Math.PI;
+                    } else if (phase < 0.45) {
+                        // base
+                        const u = (phase - 0.35) / 0.1;
+                        x = 1200 - u * 1200; z = -1000; hdg = Math.PI + Math.PI/2;
+                    } else if (phase < 0.65) {
+                        // final + landing roll
+                        const u = (phase - 0.45) / 0.2;
+                        x = 0; z = -1000 + u * 3500; hdg = 0;
+                        alt = Math.max(0, 460 * (1 - u * 2));
+                    } else if (phase < 0.75) {
+                        // upwind climb
+                        const u = (phase - 0.65) / 0.1;
+                        x = 0; z = 2500 + u * 1500; hdg = 0; alt = u * 460;
+                    } else if (phase < 0.85) {
+                        // crosswind
+                        const u = (phase - 0.75) / 0.1;
+                        x = u * 1200; z = 4000; hdg = Math.PI/2; alt = 460;
+                    } else {
+                        // join downwind
+                        const u = (phase - 0.85) / 0.15;
+                        x = 1200; z = 4000 - u * 1000; hdg = Math.PI; alt = 460;
+                    }
+                    ac.position.set(x, alt + 5, z);
+                    ac.rotation.set(0, hdg + Math.PI, 0);
+                } else if (ac.userData.type === 'depart') {
+                    // Take off from the crossing runway heading east, then turn south to leave
+                    const period = 180;
+                    const phase = (t % period) / period;
+                    let x, z = 600, alt, hdg;
+                    if (phase < 0.25) {
+                        const u = phase / 0.25;
+                        x = -1100 + u * 2000;
+                        alt = Math.max(0, (u - 0.5) * 600);
+                        hdg = Math.PI / 2;
+                    } else if (phase < 0.7) {
+                        const u = (phase - 0.25) / 0.45;
+                        x = 900 + u * 4000;
+                        alt = 300 + u * 2400;
+                        hdg = Math.PI / 2;
+                    } else {
+                        const u = (phase - 0.7) / 0.3;
+                        x = 4900 - u * 6000;
+                        z = 600 + u * 3000;
+                        alt = 2700;
+                        hdg = Math.PI / 2 + u * 0.6;
+                    }
+                    ac.position.set(x, alt + 3, z);
+                    ac.rotation.set(0, hdg + Math.PI, 0);
+                }
+                // Strobe blink every ~1.2s
+                ac.userData.strobe.visible = (Math.floor(t * 1.4) % 3) === 0;
+            }
+        }
+        addAITraffic();
+
+        // =====================================================================
+        // Day/night cycle — animates sun, sky color, fog color, light intensities
+        // =====================================================================
+        const SKY_COLORS = {
+            night: new THREE.Color(0x05080f),
+            dawn:  new THREE.Color(0xf28a4a),
+            day:   new THREE.Color(0x8ec5e8),
+            dusk:  new THREE.Color(0xc0613f),
+        };
+        function updateSky(dt) {
+            // Advance time
+            STATE.timeOfDay = (STATE.timeOfDay + (dt * STATE.timeScale) / 86400 + 1) % 1;
+
+            // Sun elevation: 0 at midnight, peak at 0.5 (noon)
+            const phase = STATE.timeOfDay;
+            const sunAngle = (phase - 0.25) * Math.PI * 2;  // sunrise at phase=0.25 → angle=0
+            const sx = Math.cos(sunAngle);
+            const sy = Math.sin(sunAngle);
+            sun.position.set(sx * 1200, sy * 1200, 400);
+            sun.target.position.set(0, 0, 0);
+
+            // Day-night factor
+            const day = THREE.MathUtils.clamp(sy * 4 + 0.1, 0, 1);
+            const dawnDuskBoost = THREE.MathUtils.clamp(1 - Math.abs(sy) * 3, 0, 1);
+
+            // Sun color & intensity
+            sun.color.copy(SKY_COLORS.day).lerp(SKY_COLORS.dawn, dawnDuskBoost);
+            sun.intensity = 2.4 * day + 0.05;
+
+            // Sky color
+            let skyCol;
+            if (sy > 0.3) skyCol = SKY_COLORS.day;
+            else if (sy > 0) skyCol = SKY_COLORS.day.clone().lerp(SKY_COLORS.dawn, 1 - sy / 0.3);
+            else if (sy > -0.15) skyCol = SKY_COLORS.dawn.clone().lerp(SKY_COLORS.night, (-sy) / 0.15);
+            else skyCol = SKY_COLORS.night;
+            scene.background.copy(skyCol);
+            scene.fog.color.copy(skyCol);
+
+            // Hemisphere/ambient
+            scene.children.forEach(c => {
+                if (c.isHemisphereLight) c.intensity = 0.15 + 0.4 * day;
+            });
+
+            // Toggle artificial lights
+            const isNight = day < 0.35;
+            const lightOn = isNight ? 1 : 0;
+            for (const m of WORLD.runwayEdgeLights) {
+                m.color.setRGB(m.color.r, m.color.g, m.color.b);
+                m.opacity = 1;
+                // Use a brightness scalar via emissive-equivalent for basic material → swap color
+                if (m.userData._origColor === undefined) m.userData._origColor = m.color.getHex();
+                const orig = m.userData._origColor;
+                const dim = new THREE.Color(orig).multiplyScalar(0.15);
+                const bright = new THREE.Color(orig);
+                m.color.copy(dim.lerp(bright, lightOn));
+            }
+            for (const m of WORLD.approachLights) {
+                // Approach lights flash sequentially toward runway
+                const seq = (performance.now() / 33) % WORLD.approachLights.length;
+                const idx = WORLD.approachLights.indexOf(m);
+                const flash = (Math.abs(idx - seq) < 1.5) ? 1.0 : 0.25;
+                m.color.setScalar(lightOn * flash);
+            }
+            for (const m of WORLD.taxiwayLights) {
+                m.color.setRGB(0, 0.25 + 0.75 * lightOn, 1.0 * lightOn);
+            }
+            for (const m of WORLD.terminalWindows) {
+                m.emissiveIntensity = 1.2 * lightOn;
+            }
+            for (const b of WORLD.beaconLights) {
+                // Rotating beacon: pulse
+                const pulse = (Math.sin(performance.now() * 0.005) + 1) * 0.5;
+                b.scale.setScalar(0.5 + pulse * 1.5);
+                b.material.color.setRGB(0.2, 1.0, 0.4 + 0.4 * pulse);
+            }
+
+            // Clock readout
+            const totalMin = Math.floor(phase * 1440);
+            const hh = String(Math.floor(totalMin / 60)).padStart(2, '0');
+            const mm = String(totalMin % 60).padStart(2, '0');
+            const clockEl = document.getElementById('tod-clock');
+            if (clockEl) clockEl.innerText = `${hh}:${mm}`;
+        }
+
+        // Wire time-of-day UI
+        document.getElementById('tod-slider').addEventListener('input', (ev) => {
+            STATE.timeOfDay = parseFloat(ev.target.value);
+        });
+        function setTimeScale(s, btnId) {
+            STATE.timeScale = s;
+            for (const id of ['tod-pause', 'tod-slow', 'tod-fast', 'tod-vfast']) {
+                document.getElementById(id).classList.toggle('on', id === btnId);
+            }
+        }
+        document.getElementById('tod-pause').addEventListener('click', () => setTimeScale(0, 'tod-pause'));
+        document.getElementById('tod-slow').addEventListener('click',  () => setTimeScale(1, 'tod-slow'));
+        document.getElementById('tod-fast').addEventListener('click',  () => setTimeScale(60, 'tod-fast'));
+        document.getElementById('tod-vfast').addEventListener('click', () => setTimeScale(600, 'tod-vfast'));
+        setTimeScale(0, 'tod-pause');
+
+        // =====================================================================
         // Autopilot / autothrottle
         // =====================================================================
         function angleDeltaDeg(target, current) {
@@ -1750,6 +2236,13 @@
                 gpwsStep(dt);
             } else {
                 STATE.velocity.multiplyScalar(Math.pow(0.5, dt));
+            }
+            updateAITraffic(dt);
+            updateSky(dt);
+            // Keep TOD slider visually in sync when sim-time is advancing
+            if (STATE.timeScale > 0) {
+                const slider = document.getElementById('tod-slider');
+                if (slider) slider.value = STATE.timeOfDay;
             }
             updateCamera(dt);
             updateHUD(dt);
