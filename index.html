@@ -135,7 +135,7 @@
         }
 
         #ap-panel {
-            top: 220px; right: 16px;
+            top: 240px; right: 16px;
             background: rgba(0,15,30,0.82);
             border: 1px solid rgba(0,255,136,0.4);
             padding: 8px 10px;
@@ -197,7 +197,7 @@
         #ils-loc-diamond, #ils-gs-diamond { transition: none; }
 
         #wind {
-            top: 70px; right: 16px;
+            top: 96px; right: 16px;
             background: rgba(0,15,30,0.75);
             border: 1px solid rgba(0,255,136,0.35);
             padding: 8px 12px;
@@ -207,7 +207,7 @@
             min-width: 130px;
         }
         #audio-btn {
-            top: 160px; right: 16px;
+            top: 190px; right: 16px;
             background: rgba(0,15,30,0.75);
             color: var(--hud-green);
             border: 1px solid rgba(0,255,136,0.35);
@@ -220,27 +220,43 @@
         #audio-btn.on { background: rgba(0,80,40,0.85); color: #fff; box-shadow: 0 0 8px rgba(0,255,136,0.4); }
 
         #time-panel {
-            top: 110px; left: 50%; transform: translateX(-50%);
+            top: 64px; left: 50%; transform: translateX(-50%);
             background: rgba(0,15,30,0.78);
             border: 1px solid rgba(0,255,136,0.35);
-            padding: 5px 10px;
+            padding: 4px 8px;
             border-radius: 4px;
             font-size: 11px;
-            display: flex; align-items: center; gap: 8px;
-            white-space: nowrap;
+            display: flex; align-items: center; gap: 6px;
+            flex-wrap: wrap; justify-content: center;
+            max-width: calc(100vw - 32px);
         }
-        #time-panel .tp-block { display: flex; align-items: center; gap: 4px; }
+        #time-panel .tp-block { display: flex; align-items: center; gap: 3px; }
         #time-panel .tp-label { opacity: 0.7; font-size: 10px; letter-spacing: 0.5px; }
-        #time-panel .tp-btns  { display: flex; gap: 2px; }
-        #time-panel .tp-sep   { width: 1px; height: 16px; background: rgba(0,255,136,0.2); }
+        #time-panel .tp-btns  { display: inline-flex; gap: 2px; }
+        #time-panel .tp-sep   { width: 1px; height: 14px; background: rgba(0,255,136,0.25); }
         #time-panel .tod-btn {
             background: #001020; color: var(--hud-green);
-            border: 1px solid rgba(0,255,136,0.3); padding: 2px 6px;
+            border: 1px solid rgba(0,255,136,0.3); padding: 2px 5px;
             font-family: inherit; font-size: 10px; cursor: pointer;
+            line-height: 1.1;
         }
         #time-panel .tod-btn.on { background: rgba(0,80,40,0.85); color: #fff; }
-        #time-panel #tod-slider { width: 90px; }
-        #tod-clock { color: var(--hud-amber); font-weight: bold; font-size: 13px; }
+        #time-panel #tod-slider {
+            -webkit-appearance: none; appearance: none;
+            width: 70px; height: 4px; background: #001020;
+            border: 1px solid rgba(0,255,136,0.3); border-radius: 2px;
+            outline: none; margin: 0 2px;
+        }
+        #time-panel #tod-slider::-webkit-slider-thumb {
+            -webkit-appearance: none; appearance: none;
+            width: 10px; height: 10px; border-radius: 50%;
+            background: var(--hud-green); cursor: pointer; border: none;
+        }
+        #time-panel #tod-slider::-moz-range-thumb {
+            width: 10px; height: 10px; border-radius: 50%;
+            background: var(--hud-green); cursor: pointer; border: none;
+        }
+        #tod-clock { color: var(--hud-amber); font-weight: bold; font-size: 12px; }
 
         #fps-panel {
             top: 16px; left: 50%; transform: translateX(-50%);
