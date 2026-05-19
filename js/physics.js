@@ -163,14 +163,14 @@ export function physicsStep(dt) {
             const dmg = THREE.MathUtils.clamp((Math.abs(vy) - 3) / 6, 0, 1);
             STATE.damage = Math.min(1, STATE.damage + dmg * 0.6);
             vel.y = 0;
-            const fric = STATE.brakes ? 0.85 : 0.985;
-            vel.x *= Math.pow(fric, dt * 60);
-            vel.z *= Math.pow(fric, dt * 60);
+            const fricPerSec = STATE.brakes ? 0.25 : 0.985;
+            vel.x *= Math.pow(fricPerSec, dt);
+            vel.z *= Math.pow(fricPerSec, dt);
         } else {
             vel.y = 0;
-            const fric = STATE.brakes ? 0.85 : 0.985;
-            vel.x *= Math.pow(fric, dt * 60);
-            vel.z *= Math.pow(fric, dt * 60);
+            const fricPerSec = STATE.brakes ? 0.25 : 0.985;
+            vel.x *= Math.pow(fricPerSec, dt);
+            vel.z *= Math.pow(fricPerSec, dt);
         }
         if (STATE.damage >= 1) STATE.crashed = true;
     }
@@ -195,12 +195,12 @@ export function physicsStep(dt) {
     // Auto-rotation on takeoff roll: once past V_R, raise the nose so the wing
     // builds enough AOA to leave the ground. Pushing the stick forward (S) or
     // applying brakes overrides this so the player still has full authority.
-    const VrMs = spec.vStallKt * 1.12 / MS_TO_KT;
+    const VrMs = spec.vStallKt * 1.05 / MS_TO_KT;
     if (onGround && speed > VrMs && !input.s && !STATE.brakes) {
         const pitchNow = Math.asin(THREE.MathUtils.clamp(nose.y, -1, 1));
-        const pitchTarget = 0.17; // ~10° nose-up
+        const pitchTarget = 0.22; // ~12.5° nose-up
         if (pitchNow < pitchTarget) {
-            aircraft.rotateOnAxis(RIGHT_LOCAL, 0.6 * dt);
+            aircraft.rotateOnAxis(RIGHT_LOCAL, 0.9 * dt);
         }
     }
 
