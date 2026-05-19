@@ -134,6 +134,47 @@
             width: 80px; height: 30px; pointer-events: none;
         }
 
+        #ap-panel {
+            top: 220px; right: 16px;
+            background: rgba(0,15,30,0.82);
+            border: 1px solid rgba(0,255,136,0.4);
+            padding: 8px 10px;
+            border-radius: 4px;
+            font-size: 12px;
+            min-width: 200px;
+        }
+        #ap-panel .ap-row { display: flex; align-items: center; gap: 4px; margin: 4px 0; }
+        #ap-panel .ap-btn {
+            background: #001020; color: var(--hud-green);
+            border: 1px solid rgba(0,255,136,0.4);
+            padding: 4px 8px;
+            font-family: inherit; font-size: 11px;
+            cursor: pointer; min-width: 46px;
+            letter-spacing: 0.5px;
+        }
+        #ap-panel .ap-btn.on { background: rgba(0,80,40,0.85); color: #fff; box-shadow: 0 0 6px rgba(0,255,136,0.5); }
+        #ap-panel .ap-set { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+        #ap-panel .ap-set button {
+            background: #001020; color: var(--hud-green);
+            border: 1px solid rgba(0,255,136,0.3);
+            padding: 1px 4px;
+            font-family: inherit; font-size: 10px;
+            cursor: pointer; min-width: 18px;
+        }
+        #ap-panel .ap-set span { min-width: 38px; text-align: center; color: var(--hud-amber); font-weight: bold; }
+        #ap-fma {
+            margin-top: 6px; padding: 3px 6px;
+            background: #001020; border: 1px solid rgba(0,255,136,0.3);
+            font-size: 11px; color: var(--hud-amber); min-height: 14px;
+            text-align: center; letter-spacing: 1px;
+        }
+        #ils {
+            position: absolute; pointer-events: none;
+            top: 50%; left: 50%; transform: translate(-50%, -50%);
+            width: 320px; height: 320px;
+        }
+        #ils-loc-diamond, #ils-gs-diamond { transition: none; }
+
         #wind {
             top: 70px; right: 16px;
             background: rgba(0,15,30,0.75);
@@ -246,6 +287,65 @@
                 <option value="787">Boeing 787-9</option>
             </select>
         </div>
+
+        <div id="ap-panel" class="panel">
+            <div class="ap-row">
+                <button class="ap-btn" id="ap-master">A/P</button>
+                <button class="ap-btn" id="ap-at">A/THR</button>
+                <button class="ap-btn" id="ap-appr">APPR</button>
+            </div>
+            <div class="ap-row">
+                <button class="ap-btn" id="ap-hdg-btn">HDG</button>
+                <span class="ap-set">
+                    <button data-knob="hdg" data-d="-10">&lt;&lt;</button>
+                    <button data-knob="hdg" data-d="-1">&lt;</button>
+                    <span id="ap-hdg-val">000</span>
+                    <button data-knob="hdg" data-d="1">&gt;</button>
+                    <button data-knob="hdg" data-d="10">&gt;&gt;</button>
+                </span>
+            </div>
+            <div class="ap-row">
+                <button class="ap-btn" id="ap-alt-btn">ALT</button>
+                <span class="ap-set">
+                    <button data-knob="alt" data-d="-1000">&lt;&lt;</button>
+                    <button data-knob="alt" data-d="-100">&lt;</button>
+                    <span id="ap-alt-val">3000</span>
+                    <button data-knob="alt" data-d="100">&gt;</button>
+                    <button data-knob="alt" data-d="1000">&gt;&gt;</button>
+                </span>
+            </div>
+            <div class="ap-row">
+                <button class="ap-btn" id="ap-ias-btn">SPD</button>
+                <span class="ap-set">
+                    <button data-knob="ias" data-d="-10">&lt;&lt;</button>
+                    <button data-knob="ias" data-d="-1">&lt;</button>
+                    <span id="ap-ias-val">250</span>
+                    <button data-knob="ias" data-d="1">&gt;</button>
+                    <button data-knob="ias" data-d="10">&gt;&gt;</button>
+                </span>
+            </div>
+            <div class="ap-row" id="ap-fma"><span id="ap-fma-text">&nbsp;</span></div>
+        </div>
+
+        <!-- ILS deviation needles (overlaid near the ADI) -->
+        <svg id="ils" viewBox="-100 -100 200 200">
+            <g id="ils-loc">
+                <line x1="-70" y1="78" x2="70" y2="78" stroke="rgba(0,255,136,0.4)"/>
+                <circle cx="-50" cy="78" r="2.5" fill="none" stroke="rgba(0,255,136,0.5)"/>
+                <circle cx="-25" cy="78" r="2.5" fill="none" stroke="rgba(0,255,136,0.5)"/>
+                <circle cx="25" cy="78" r="2.5" fill="none" stroke="rgba(0,255,136,0.5)"/>
+                <circle cx="50" cy="78" r="2.5" fill="none" stroke="rgba(0,255,136,0.5)"/>
+                <polygon id="ils-loc-diamond" points="0,73 5,78 0,83 -5,78" fill="#ff4cff" stroke="#fff" stroke-width="0.5"/>
+            </g>
+            <g id="ils-gs">
+                <line x1="78" y1="-70" x2="78" y2="70" stroke="rgba(0,255,136,0.4)"/>
+                <circle cx="78" cy="-50" r="2.5" fill="none" stroke="rgba(0,255,136,0.5)"/>
+                <circle cx="78" cy="-25" r="2.5" fill="none" stroke="rgba(0,255,136,0.5)"/>
+                <circle cx="78" cy="25" r="2.5" fill="none" stroke="rgba(0,255,136,0.5)"/>
+                <circle cx="78" cy="50" r="2.5" fill="none" stroke="rgba(0,255,136,0.5)"/>
+                <polygon id="ils-gs-diamond" points="73,0 78,5 83,0 78,-5" fill="#ff4cff" stroke="#fff" stroke-width="0.5"/>
+            </g>
+        </svg>
 
         <div id="controls" class="panel">
             <b>FLIGHT CONTROLS</b><br>
@@ -378,6 +478,24 @@
             rudderDeflect: 0,
             // Audio
             audioOn: false,
+            // Autopilot
+            ap: {
+                masterOn: false,
+                hdgHold: false, hdgTarget: 0,        // degrees
+                altHold: false, altTarget: 3000,     // feet
+                iasHold: false, iasTarget: 250,      // knots
+                autoThr: false,
+                apprArmed: false, locCaptured: false, gsCaptured: false,
+            },
+        };
+
+        // ILS — runway 36 (north-facing). Glideslope 3°, localizer along runway centerline.
+        const ILS = {
+            // Touchdown zone is at start of runway (z ≈ -150)
+            tdzPos: new THREE.Vector3(0, 0, -150),
+            runwayHeadingDeg: 0,           // matches our north-facing runway
+            glideAngleDeg: 3.0,
+            // Coverage: localizer ±35°, glideslope 0.7°; range ~15 nm
         };
 
         const FLAPS = [
@@ -1334,6 +1452,154 @@
         });
 
         // =====================================================================
+        // Autopilot / autothrottle
+        // =====================================================================
+        function angleDeltaDeg(target, current) {
+            let d = ((target - current + 540) % 360) - 180;
+            return d;
+        }
+        function computeILS() {
+            // Vector from touchdown zone to aircraft, expressed in runway frame.
+            // Runway points along +Z (heading 360/000).
+            const dx = aircraft.position.x - ILS.tdzPos.x;
+            const dz = aircraft.position.z - ILS.tdzPos.z;     // positive = past TDZ (down the runway)
+            const dy = aircraft.position.y - ILS.tdzPos.y;
+
+            // Aircraft is on approach when it is behind the threshold (dz < 0) and within range
+            const slantDist = Math.sqrt(dx * dx + dz * dz);
+            const onApproachSide = dz < -500;       // at least 500 m before threshold
+            const inRange = slantDist < 28000;
+
+            // Lateral deviation (degrees): angle subtended by dx at the aircraft's along-track distance
+            // Negative dx means aircraft is left of centerline.
+            const trackDist = Math.max(50, -dz);   // distance to threshold along runway axis
+            const locDeg = Math.atan2(dx, trackDist) * 180 / Math.PI;  // pilot's deviation from centerline
+            // Glideslope deviation: nominal altitude = trackDist * tan(3°)
+            const gsNominal = trackDist * Math.tan(ILS.glideAngleDeg * Math.PI / 180);
+            const gsErrM = dy - gsNominal;
+            // Convert to angular deviation (deg) — small-angle approx
+            const gsDeg = Math.atan2(gsErrM, trackDist) * 180 / Math.PI;
+
+            const valid = onApproachSide && inRange && Math.abs(locDeg) < 35 && Math.abs(gsDeg) < 5;
+            return { valid, locDeg, gsDeg, trackDist, gsNominal };
+        }
+        const PID_STATE = { rollI: 0, pitchI: 0, thrI: 0 };
+        function autopilotStep(dt) {
+            const ap = STATE.ap;
+            if (!ap.masterOn && !ap.autoThr) return;
+
+            const ias = STATE.iasKt;
+            const altFt = aircraft.position.y * M_TO_FT;
+            const nose = NOSE_LOCAL.clone().applyQuaternion(aircraft.quaternion);
+            const right = RIGHT_LOCAL.clone().applyQuaternion(aircraft.quaternion);
+            const hdgDeg = ((Math.atan2(nose.x, nose.z) * 180 / Math.PI) + 360) % 360;
+
+            // ----- Approach mode: try to capture LOC then GS
+            let useLoc = false, useGs = false;
+            let locDeg = 0, gsDeg = 0;
+            if (ap.apprArmed && ap.masterOn) {
+                const ils = computeILS();
+                if (ils.valid) {
+                    if (Math.abs(ils.locDeg) < 6) ap.locCaptured = true;
+                    if (ap.locCaptured && Math.abs(ils.gsDeg) < 1.5) ap.gsCaptured = true;
+                    if (ap.locCaptured) { useLoc = true; locDeg = ils.locDeg; }
+                    if (ap.gsCaptured)  { useGs  = true; gsDeg  = ils.gsDeg; }
+                }
+            }
+
+            // ----- Roll axis: hold heading (or LOC if captured)
+            if (ap.masterOn && (ap.hdgHold || useLoc)) {
+                let hdgErr;
+                if (useLoc) {
+                    // Steer to intercept centerline: target a heading offset proportional to LOC dev
+                    hdgErr = -locDeg * 2.5;
+                } else {
+                    hdgErr = angleDeltaDeg(ap.hdgTarget, hdgDeg);
+                }
+                const desiredBankDeg = THREE.MathUtils.clamp(hdgErr * 1.2, -25, 25);
+                const currentBankDeg = -Math.atan2(right.y, Math.sqrt(right.x*right.x + right.z*right.z)) * 180 / Math.PI;
+                const bankErr = desiredBankDeg - currentBankDeg;
+                const rollCmd = THREE.MathUtils.clamp(bankErr * 0.04, -1, 1);
+                const ROLL_AXIS = new THREE.Vector3(0,0,1);
+                // Manual D-key does negative rotation around +Z to roll right; AP follows same convention.
+                aircraft.rotateOnAxis(ROLL_AXIS, -rollCmd * 1.8 * dt);
+            }
+
+            // ----- Pitch axis: hold altitude (or GS if captured)
+            if (ap.masterOn && (ap.altHold || useGs)) {
+                let targetVS;  // ft/min
+                if (useGs) {
+                    // Track glideslope: convert vertical position error to VS command
+                    const errFt = -gsDeg * 60;   // ~ rough
+                    targetVS = THREE.MathUtils.clamp(-700 + errFt * 20, -1500, 200);
+                } else {
+                    const altErr = ap.altTarget - altFt;     // positive = need to climb
+                    targetVS = THREE.MathUtils.clamp(altErr * 8, -2500, 2500);
+                }
+                const vsErr = targetVS - STATE.verticalSpeedFpm;
+                PID_STATE.pitchI = THREE.MathUtils.clamp(PID_STATE.pitchI + vsErr * dt * 0.00001, -0.2, 0.2);
+                const pitchCmd = THREE.MathUtils.clamp(vsErr * 0.0006 + PID_STATE.pitchI, -1, 1);
+                aircraft.rotateOnAxis(RIGHT_LOCAL, pitchCmd * 0.9 * dt);
+            }
+
+            // ----- Autothrottle: chase IAS target
+            if (ap.autoThr) {
+                const target = ap.iasTarget;
+                const err = target - ias;
+                PID_STATE.thrI = THREE.MathUtils.clamp(PID_STATE.thrI + err * dt * 0.001, -0.3, 0.3);
+                const cmd = THREE.MathUtils.clamp(0.45 + err * 0.012 + PID_STATE.thrI, 0, 1);
+                STATE.throttle += (cmd - STATE.throttle) * Math.min(1, 0.8 * dt);
+            }
+        }
+
+        // =====================================================================
+        // GPWS — synthesized voice via short tone bursts; uses Web Audio
+        // =====================================================================
+        const GPWS = { lastCall: 0, callouts: new Set(), pullUpLast: 0 };
+        function gpwsBeep(freqs, dur, gain = 0.18) {
+            if (!AUDIO.ctx) return;
+            const t0 = AUDIO.ctx.currentTime;
+            for (let i = 0; i < freqs.length; i++) {
+                const o = AUDIO.ctx.createOscillator();
+                o.type = 'sine';
+                o.frequency.value = freqs[i];
+                const g = AUDIO.ctx.createGain();
+                g.gain.setValueAtTime(0, t0 + i * dur);
+                g.gain.linearRampToValueAtTime(gain, t0 + i * dur + 0.02);
+                g.gain.linearRampToValueAtTime(gain, t0 + (i + 1) * dur - 0.02);
+                g.gain.linearRampToValueAtTime(0, t0 + (i + 1) * dur);
+                o.connect(g).connect(AUDIO.master);
+                o.start(t0 + i * dur);
+                o.stop(t0 + (i + 1) * dur + 0.05);
+            }
+        }
+        function gpwsStep(dt) {
+            if (!STATE.audioOn || !AUDIO.ctx) return;
+            const agl = Math.max(0, aircraft.position.y - terrainHeight(aircraft.position.x, aircraft.position.z));
+            const aglFt = agl * M_TO_FT;
+            // Sink-rate / pull-up
+            const vs = STATE.verticalSpeedFpm;
+            const now = AUDIO.ctx.currentTime;
+            if (aglFt < 2500 && aglFt > 50 && vs < -2000 && (now - GPWS.pullUpLast) > 2) {
+                gpwsBeep([520, 440, 520, 440], 0.18, 0.22);   // "pull up" two-tone urgent
+                GPWS.pullUpLast = now;
+            }
+            // Altitude callouts
+            const calls = [2500, 1000, 500, 400, 300, 200, 100, 50, 40, 30, 20, 10];
+            for (const c of calls) {
+                const key = 'c' + c;
+                if (aglFt < c && aglFt > c - 30 && vs < -100 && !GPWS.callouts.has(key)) {
+                    GPWS.callouts.add(key);
+                    // Use ascending tones to suggest cadence
+                    const f = 300 + c * 0.3;
+                    gpwsBeep([f, f * 1.05], 0.12, 0.16);
+                }
+            }
+            // Reset callouts when climbing back up
+            if (vs > 100 && aglFt > 2600) GPWS.callouts.clear();
+        }
+
+        // =====================================================================
         // HUD updates
         // =====================================================================
         const adiBall = document.getElementById('adi-ball');
@@ -1404,7 +1670,72 @@
             // Ground speed = world velocity over ground
             const gsKt = Math.sqrt(STATE.velocity.x * STATE.velocity.x + STATE.velocity.z * STATE.velocity.z) * MS_TO_KT;
             document.getElementById('wind-gld').innerText = Math.round(gsKt);
+
+            // -------- ILS needles
+            const ils = computeILS();
+            const locD = document.getElementById('ils-loc-diamond');
+            const gsD  = document.getElementById('ils-gs-diamond');
+            if (ils.valid) {
+                locD.style.display = '';
+                gsD.style.display = '';
+                const lx = THREE.MathUtils.clamp(ils.locDeg / 2.5, -1, 1) * 50;
+                const gy = THREE.MathUtils.clamp(ils.gsDeg / 0.7, -1, 1) * 50;
+                locD.setAttribute('transform', `translate(${lx} 0)`);
+                gsD.setAttribute('transform', `translate(0 ${gy})`);
+            } else {
+                locD.style.display = 'none';
+                gsD.style.display = 'none';
+            }
+
+            // -------- Autopilot FMA (flight-mode annunciator)
+            const ap = STATE.ap;
+            const fma = [];
+            if (ap.autoThr) fma.push('A/THR');
+            if (ap.masterOn) {
+                if (ap.locCaptured && ap.gsCaptured) fma.push('LOC GS');
+                else if (ap.locCaptured) fma.push('LOC');
+                else if (ap.apprArmed) fma.push('APPR ARM');
+                else if (ap.hdgHold) fma.push('HDG ' + String(Math.round(ap.hdgTarget)).padStart(3,'0'));
+                if (ap.gsCaptured) {} // shown above
+                else if (ap.altHold) fma.push('ALT ' + ap.altTarget);
+            }
+            document.getElementById('ap-fma-text').innerHTML = fma.join(' &middot; ') || '&nbsp;';
+            for (const id of ['ap-master','ap-at','ap-appr','ap-hdg-btn','ap-alt-btn','ap-ias-btn']) {
+                const el = document.getElementById(id);
+                const flags = {
+                    'ap-master': ap.masterOn, 'ap-at': ap.autoThr, 'ap-appr': ap.apprArmed,
+                    'ap-hdg-btn': ap.hdgHold, 'ap-alt-btn': ap.altHold, 'ap-ias-btn': ap.iasHold,
+                };
+                el.classList.toggle('on', !!flags[id]);
+            }
+            document.getElementById('ap-hdg-val').innerText = String(Math.round(ap.hdgTarget)).padStart(3,'0');
+            document.getElementById('ap-alt-val').innerText = ap.altTarget;
+            document.getElementById('ap-ias-val').innerText = ap.iasTarget;
         }
+
+        // -------- AP wiring (one-time)
+        function bindAP() {
+            const ap = STATE.ap;
+            document.getElementById('ap-master').addEventListener('click', () => { ap.masterOn = !ap.masterOn; if (!ap.masterOn) { ap.locCaptured = ap.gsCaptured = false; } });
+            document.getElementById('ap-at').addEventListener('click', () => { ap.autoThr = !ap.autoThr; });
+            document.getElementById('ap-appr').addEventListener('click', () => {
+                ap.apprArmed = !ap.apprArmed;
+                if (!ap.apprArmed) { ap.locCaptured = ap.gsCaptured = false; }
+            });
+            document.getElementById('ap-hdg-btn').addEventListener('click', () => { ap.hdgHold = !ap.hdgHold; });
+            document.getElementById('ap-alt-btn').addEventListener('click', () => { ap.altHold = !ap.altHold; });
+            document.getElementById('ap-ias-btn').addEventListener('click', () => { ap.iasHold = !ap.iasHold; ap.autoThr = ap.iasHold; });
+            document.querySelectorAll('#ap-panel [data-knob]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const knob = btn.dataset.knob;
+                    const d = parseInt(btn.dataset.d, 10);
+                    if (knob === 'hdg') ap.hdgTarget = ((ap.hdgTarget + d) % 360 + 360) % 360;
+                    if (knob === 'alt') ap.altTarget = Math.max(0, Math.min(45000, ap.altTarget + d));
+                    if (knob === 'ias') ap.iasTarget = Math.max(80, Math.min(STATE.spec.vMaxKt, ap.iasTarget + d));
+                });
+            });
+        }
+        bindAP();
 
         // =====================================================================
         // Main loop
@@ -1414,7 +1745,9 @@
             const dt = Math.min(0.05, (t - lastT) / 1000);
             lastT = t;
             if (!STATE.crashed) {
+                autopilotStep(dt);
                 physicsStep(dt);
+                gpwsStep(dt);
             } else {
                 STATE.velocity.multiplyScalar(Math.pow(0.5, dt));
             }
