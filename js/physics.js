@@ -51,7 +51,7 @@ export function physicsStep(dt) {
     for (let i = 0; i < spec.engines; i++) {
         const dead = STATE.engineFail[i] || fuelOut;
         const tgt = dead ? 0 : targetN1;
-        const rate = STATE.engineN1[i] < tgt ? 0.25 : (dead ? 0.4 : 0.45);
+        const rate = STATE.engineN1[i] < tgt ? 1.5 : (dead ? 0.4 : 0.45);
         STATE.engineN1[i] += (tgt - STATE.engineN1[i]) * Math.min(1, rate * dt);
     }
     const avgN1 = STATE.engineN1.slice(0, spec.engines).reduce((a, b) => a + b, 0) / spec.engines;
@@ -62,7 +62,7 @@ export function physicsStep(dt) {
     // higher cruise ceiling. Derate is also softened so high-speed thrust holds.
     const THRUST_BOOST = 1.9;
     const perEngineThrustMax = (spec.thrustN / spec.engines) * THRUST_BOOST;
-    const speedDerate = (1 - Math.min(0.22, speed / 450));
+    const speedDerate = (1 - Math.min(0.18, speed / 500));
     const lateralOffsets = engineLayout(spec);
     let totalThrust = 0;
     let yawMomentN_m = 0;
@@ -163,14 +163,14 @@ export function physicsStep(dt) {
             const dmg = THREE.MathUtils.clamp((Math.abs(vy) - 3) / 6, 0, 1);
             STATE.damage = Math.min(1, STATE.damage + dmg * 0.6);
             vel.y = 0;
-            const fric = STATE.brakes ? 0.85 : 0.985;
-            vel.x *= Math.pow(fric, dt * 60);
-            vel.z *= Math.pow(fric, dt * 60);
+            const fricPerSec = STATE.brakes ? 0.25 : 0.985;
+            vel.x *= Math.pow(fricPerSec, dt);
+            vel.z *= Math.pow(fricPerSec, dt);
         } else {
             vel.y = 0;
-            const fric = STATE.brakes ? 0.85 : 0.985;
-            vel.x *= Math.pow(fric, dt * 60);
-            vel.z *= Math.pow(fric, dt * 60);
+            const fricPerSec = STATE.brakes ? 0.25 : 0.985;
+            vel.x *= Math.pow(fricPerSec, dt);
+            vel.z *= Math.pow(fricPerSec, dt);
         }
         if (STATE.damage >= 1) STATE.crashed = true;
     }
@@ -191,6 +191,18 @@ export function physicsStep(dt) {
     if (input.d) aircraft.rotateOnAxis(ROLL_AXIS,   -rollRate  * dt);
     if (input.q) aircraft.rotateOnAxis(UP_LOCAL,    -yawRate   * dt);
     if (input.e) aircraft.rotateOnAxis(UP_LOCAL,     yawRate   * dt);
+
+    // Auto-rotation on takeoff roll: once past V_R, raise the nose so the wing
+    // builds enough AOA to leave the ground. Pushing the stick forward (S) or
+    // applying brakes overrides this so the player still has full authority.
+    const VrMs = spec.vStallKt * 1.05 / MS_TO_KT;
+    if (onGround && speed > VrMs && !input.s && !STATE.brakes) {
+        const pitchNow = Math.asin(THREE.MathUtils.clamp(nose.y, -1, 1));
+        const pitchTarget = 0.22; // ~12.5° nose-up
+        if (pitchNow < pitchTarget) {
+            aircraft.rotateOnAxis(RIGHT_LOCAL, 0.9 * dt);
+        }
+    }
 
     const bank = Math.atan2(right.y, Math.sqrt(right.x * right.x + right.z * right.z));
     if (Math.abs(bank) > 0.03 && speed > 10) {
