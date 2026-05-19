@@ -168,6 +168,27 @@
             font-size: 11px; color: var(--hud-amber); min-height: 14px;
             text-align: center; letter-spacing: 1px;
         }
+        #sys-panel {
+            bottom: 70px; left: 20px;
+            background: rgba(0,15,30,0.82);
+            border: 1px solid rgba(0,255,136,0.4);
+            padding: 8px 12px;
+            border-radius: 4px;
+            font-size: 12px;
+            min-width: 220px;
+        }
+        #sys-panel .row { display: flex; justify-content: space-between; margin: 3px 0; }
+        #sys-panel .bar { height: 6px; background: #001020; border: 1px solid rgba(0,255,136,0.3); }
+        #sys-panel .bar > div { height: 100%; background: var(--hud-green); width: 70%; transition: width 0.2s; }
+        #sys-panel #sys-fuel-bar { background: linear-gradient(90deg, var(--hud-amber), var(--hud-green)); }
+        #sys-panel #sys-dmg-bar { background: var(--hud-red); width: 0%; }
+        #eng-row .eng-btn {
+            flex: 1; padding: 4px;
+            background: rgba(0,80,40,0.6); color: var(--hud-green);
+            border: 1px solid rgba(0,255,136,0.4);
+            font-family: inherit; font-size: 11px; cursor: pointer;
+        }
+        #eng-row .eng-btn.fail { background: rgba(120,20,20,0.85); color: #fff; border-color: var(--hud-red); }
         #ils {
             position: absolute; pointer-events: none;
             top: 50%; left: 50%; transform: translate(-50%, -50%);
@@ -360,7 +381,27 @@
                     <button data-knob="ias" data-d="10">&gt;&gt;</button>
                 </span>
             </div>
+            <div class="ap-row">
+                <button class="ap-btn" id="ap-lnav-btn">LNAV</button>
+                <span class="ap-set" style="margin-left:auto;">
+                    <button id="ap-wp-prev">&lt;</button>
+                    <span id="ap-wp-name">---</span>
+                    <button id="ap-wp-next">&gt;</button>
+                </span>
+            </div>
             <div class="ap-row" id="ap-fma"><span id="ap-fma-text">&nbsp;</span></div>
+        </div>
+
+        <div id="sys-panel" class="panel">
+            <div style="opacity:0.7;font-size:11px;margin-bottom:4px;">SYSTEMS</div>
+            <div class="row"><span>FUEL</span><span id="sys-fuel">0 kg</span></div>
+            <div class="bar"><div id="sys-fuel-bar"></div></div>
+            <div class="row" style="margin-top:6px;"><span>ENDURANCE</span><span id="sys-endur">--:--</span></div>
+            <div class="row"><span>DAMAGE</span><span id="sys-dmg">0%</span></div>
+            <div class="bar"><div id="sys-dmg-bar"></div></div>
+            <div style="opacity:0.7;font-size:11px;margin-top:8px;">ENGINES (click to fail)</div>
+            <div id="eng-row" style="display:flex;gap:4px;margin-top:3px;"></div>
+            <button id="eng-restore" class="tod-btn" style="margin-top:6px;width:100%;">RESTORE ALL</button>
         </div>
 
         <!-- ILS deviation needles (overlaid near the ADI) -->
@@ -586,7 +627,20 @@
                 iasHold: false, iasTarget: 250,      // knots
                 autoThr: false,
                 apprArmed: false, locCaptured: false, gsCaptured: false,
+                lnav: false, nextWp: 0,              // LNAV active flag + active waypoint index
             },
+            damage: 0,           // 0..1 cumulative airframe damage
+        };
+
+        // FMS / flight plan — array of {name, x, z, alt} waypoints in world coords
+        const FMS = {
+            waypoints: [
+                { name: 'SID01', x:  3000, z:  2000, alt: 3000 },
+                { name: 'TURN1', x:  6000, z:  -500, alt: 7000 },
+                { name: 'CRZ01', x:  9000, z: -6000, alt: 12000 },
+                { name: 'STAR1', x:  4000, z: -9000, alt: 6000 },
+                { name: 'IAF36', x:     0, z: -7000, alt: 3000 },
+            ],
         };
 
         // ILS — runway 36 (north-facing). Glideslope 3°, localizer along runway centerline.
@@ -1466,6 +1520,10 @@
             STATE.gearDown = true;
             STATE.brakes = true;
             STATE.crashed = false;
+            STATE.damage = 0;
+            STATE.fuelStartKg = spec.fuelCapKg * 0.7;   // half-tank fuel load
+            STATE.fuelKg = STATE.fuelStartKg;
+            restoreEngines();
             aircraft.position.set(0, wheelClearance(spec), -100);
             aircraft.rotation.set(0, Math.PI, 0);
         }
@@ -1476,6 +1534,23 @@
             buildAircraft(typeKey);
             resetAircraft();
             document.getElementById('hud-model').innerText = STATE.spec.name;
+        }
+
+        // Per-engine layout: lateral X offset of each engine relative to centerline
+        function engineLayout(spec) {
+            const halfSpan = spec.wingspanM / 2;
+            if (spec.engines === 4) {
+                return [-halfSpan * 0.62, -halfSpan * 0.32, halfSpan * 0.32, halfSpan * 0.62];
+            }
+            return [-halfSpan * 0.36, halfSpan * 0.36];
+        }
+        function failEngine(idx) {
+            if (idx < 0 || idx >= STATE.spec.engines) return;
+            STATE.engineFail[idx] = true;
+        }
+        function restoreEngines() {
+            STATE.engineFail = [false, false, false, false];
+            STATE.engineN1 = [1, 1, 1, 1];
         }
 
         setAircraftType('737');
@@ -1502,7 +1577,10 @@
             if (k === 'control') input.ctrl = 0;
         });
 
-        document.getElementById('planePicker').addEventListener('change', (e) => setAircraftType(e.target.value));
+        document.getElementById('planePicker').addEventListener('change', (e) => {
+            setAircraftType(e.target.value);
+            rebuildEngineButtons();
+        });
 
         // =====================================================================
         // Flight model
@@ -1561,14 +1639,46 @@
             }
             STATE.aoaDeg = THREE.MathUtils.radToDeg(aoaRad);
 
-            // Engine spool (N1 chases throttle)
+            // Per-engine spool — failed or fuel-starved engines wind down to 0
             const targetN1 = THREE.MathUtils.lerp(0.21, 1.0, STATE.throttle);
-            const spoolRate = STATE.n1 < targetN1 ? 0.25 : 0.45; // slow spool-up, faster spool-down
-            STATE.n1 += (targetN1 - STATE.n1) * Math.min(1, spoolRate * dt);
+            const fuelOut = STATE.fuelKg <= 0;
+            let runningCount = 0;
+            for (let i = 0; i < spec.engines; i++) {
+                const dead = STATE.engineFail[i] || fuelOut;
+                const tgt = dead ? 0 : targetN1;
+                const rate = STATE.engineN1[i] < tgt ? 0.25 : (dead ? 0.4 : 0.45);
+                STATE.engineN1[i] += (tgt - STATE.engineN1[i]) * Math.min(1, rate * dt);
+                if (!dead && STATE.engineN1[i] > 0.22) runningCount++;
+            }
+            // Aggregate N1 = average across operating engines for HUD continuity
+            const avgN1 = STATE.engineN1.slice(0, spec.engines).reduce((a, b) => a + b, 0) / spec.engines;
+            STATE.n1 = avgN1;
 
-            // Thrust (Newtons) — derate with airspeed slightly (very rough ram drag offset)
-            const thrustAvail = spec.thrustN * (STATE.n1 - 0.18) / 0.82;
-            const thrust = Math.max(0, thrustAvail) * (1 - Math.min(0.35, speed / 320));
+            // Thrust per engine and total + asymmetric yaw moment
+            const perEngineThrustMax = spec.thrustN / spec.engines;
+            const speedDerate = (1 - Math.min(0.35, speed / 320));
+            const lateralOffsets = engineLayout(spec);
+            let totalThrust = 0;
+            let yawMomentN_m = 0;          // about body Y axis
+            for (let i = 0; i < spec.engines; i++) {
+                const n = STATE.engineN1[i];
+                const t = Math.max(0, perEngineThrustMax * (n - 0.18) / 0.82) * speedDerate;
+                totalThrust += t;
+                yawMomentN_m += t * lateralOffsets[i];
+            }
+            const thrust = totalThrust;
+
+            // Apply yaw moment as a body-axis rotation rate (Iyy ~ 0.25 * mass * span^2)
+            const Iyy = 0.22 * spec.massKg * spec.wingspanM * spec.wingspanM;
+            const yawAccel = yawMomentN_m / Iyy;            // rad/s^2
+            aircraft.rotateOnAxis(UP_LOCAL, yawAccel * dt * dt * 0.5);
+
+            // Fuel burn — proportional to per-engine thrust and aircraft-specific burn rate
+            if (!fuelOut) {
+                const burnKgPerS = STATE.engineN1.slice(0, spec.engines)
+                                    .reduce((a, n) => a + Math.max(0, (n - 0.18) / 0.82) * spec.fuelBurnKgs, 0);
+                STATE.fuelKg = Math.max(0, STATE.fuelKg - burnKgPerS * dt);
+            }
 
             // Air density (simple ISA approximation up to ~11 km)
             const rho = RHO_SL * Math.exp(-altM / 9296);
@@ -1624,12 +1734,15 @@
             // Thrust along nose
             const thrustVec = nose.clone().multiplyScalar(thrust);
 
+            // Effective mass: empty + current fuel (treat empty fuel as 70% of spec.massKg ZFW)
+            const massNow = spec.massKg * 0.7 + STATE.fuelKg;
+
             // Gravity
-            const gravity = new THREE.Vector3(0, -G * spec.massKg, 0);
+            const gravity = new THREE.Vector3(0, -G * massNow, 0);
 
             // Sum forces -> acceleration
             const totalForce = thrustVec.add(lift).add(drag).add(gravity);
-            const accel = totalForce.divideScalar(spec.massKg);
+            const accel = totalForce.divideScalar(massNow);
 
             // Integrate
             vel.addScaledVector(accel, dt);
@@ -1642,18 +1755,33 @@
             const wheelClear = STATE.gearDown ? wheelH : wheelH * 0.55;
             const minY = groundY + wheelClear;
             if (aircraft.position.y < minY) {
-                // Hard landing detection: vertical speed at touchdown
+                // Damage from touchdown vy and gear status
                 const vy = vel.y;
                 aircraft.position.y = minY;
-                if (vy < -6 || !STATE.gearDown) {
-                    // Crash
-                    STATE.crashed = true;
+                if (!STATE.gearDown) {
+                    // Belly landing — heavy damage
+                    STATE.damage = Math.min(1, STATE.damage + 0.5 + Math.abs(vy) * 0.05);
                     vel.multiplyScalar(0.2);
+                } else if (vy < -3) {
+                    // Hard landing scales with descent rate; >6 m/s usually breaks the gear
+                    const dmg = THREE.MathUtils.clamp((Math.abs(vy) - 3) / 6, 0, 1);
+                    STATE.damage = Math.min(1, STATE.damage + dmg * 0.6);
+                    vel.y = 0;
+                    const fric = STATE.brakes ? 0.85 : 0.985;
+                    vel.x *= Math.pow(fric, dt * 60);
+                    vel.z *= Math.pow(fric, dt * 60);
                 } else {
                     vel.y = 0;
                     const fric = STATE.brakes ? 0.85 : 0.985;
                     vel.x *= Math.pow(fric, dt * 60);
                     vel.z *= Math.pow(fric, dt * 60);
+                }
+                if (STATE.damage >= 1) STATE.crashed = true;
+            }
+            // Damage-induced engine failures: random chance per second when damage high
+            if (STATE.damage > 0.4 && Math.random() < dt * STATE.damage * 0.5) {
+                for (let i = 0; i < spec.engines; i++) {
+                    if (!STATE.engineFail[i]) { failEngine(i); break; }
                 }
             }
 
@@ -2186,12 +2314,29 @@
                 }
             }
 
-            // ----- Roll axis: hold heading (or LOC if captured)
-            if (ap.masterOn && (ap.hdgHold || useLoc)) {
+            // ----- LNAV: if armed, steer toward next waypoint
+            let useLnav = false, lnavBearing = 0;
+            if (ap.masterOn && ap.lnav && FMS.waypoints.length > 0) {
+                const wp = FMS.waypoints[ap.nextWp];
+                if (wp) {
+                    const dx = wp.x - aircraft.position.x;
+                    const dz = wp.z - aircraft.position.z;
+                    const dist = Math.sqrt(dx * dx + dz * dz);
+                    lnavBearing = ((Math.atan2(dx, dz) * 180 / Math.PI) + 360) % 360;
+                    useLnav = true;
+                    if (dist < 600) ap.nextWp = (ap.nextWp + 1) % FMS.waypoints.length;
+                    // Auto-set ALT target if waypoint has alt
+                    if (wp.alt) ap.altTarget = wp.alt;
+                }
+            }
+
+            // ----- Roll axis: hold heading (or LOC if captured, or LNAV)
+            if (ap.masterOn && (ap.hdgHold || useLoc || useLnav)) {
                 let hdgErr;
                 if (useLoc) {
-                    // Steer to intercept centerline: target a heading offset proportional to LOC dev
                     hdgErr = -locDeg * 2.5;
+                } else if (useLnav) {
+                    hdgErr = angleDeltaDeg(lnavBearing, hdgDeg);
                 } else {
                     hdgErr = angleDeltaDeg(ap.hdgTarget, hdgDeg);
                 }
@@ -2390,6 +2535,36 @@
             document.getElementById('ap-hdg-val').innerText = String(Math.round(ap.hdgTarget)).padStart(3,'0');
             document.getElementById('ap-alt-val').innerText = ap.altTarget;
             document.getElementById('ap-ias-val').innerText = ap.iasTarget;
+            document.getElementById('ap-lnav-btn').classList.toggle('on', ap.lnav);
+            const wp = FMS.waypoints[ap.nextWp];
+            document.getElementById('ap-wp-name').innerText = wp ? wp.name : '---';
+
+            // ----- Systems readout
+            const fuelPct = STATE.fuelStartKg > 0 ? STATE.fuelKg / STATE.fuelStartKg : 0;
+            document.getElementById('sys-fuel').innerText = Math.round(STATE.fuelKg) + ' kg';
+            document.getElementById('sys-fuel-bar').style.width = (fuelPct * 100) + '%';
+            // Endurance estimate
+            const burnNow = STATE.engineN1.slice(0, spec.engines)
+                .reduce((a, n) => a + Math.max(0, (n - 0.18) / 0.82) * spec.fuelBurnKgs, 0);
+            const endurSec = burnNow > 0.01 ? STATE.fuelKg / burnNow : Infinity;
+            if (isFinite(endurSec)) {
+                const hh = Math.floor(endurSec / 3600);
+                const mm = Math.floor((endurSec % 3600) / 60);
+                document.getElementById('sys-endur').innerText = String(hh).padStart(2,'0') + ':' + String(mm).padStart(2,'0');
+            } else {
+                document.getElementById('sys-endur').innerText = '--:--';
+            }
+            document.getElementById('sys-dmg').innerText = Math.round(STATE.damage * 100) + '%';
+            document.getElementById('sys-dmg-bar').style.width = (STATE.damage * 100) + '%';
+
+            // Engine button states
+            const engRow = document.getElementById('eng-row');
+            for (let i = 0; i < engRow.children.length; i++) {
+                const b = engRow.children[i];
+                const failed = STATE.engineFail[i] || (STATE.fuelKg <= 0);
+                b.classList.toggle('fail', failed);
+                b.innerText = 'E' + (i + 1) + ' ' + Math.round(STATE.engineN1[i] * 100) + '%';
+            }
         }
 
         // -------- AP wiring (one-time)
@@ -2404,6 +2579,9 @@
             document.getElementById('ap-hdg-btn').addEventListener('click', () => { ap.hdgHold = !ap.hdgHold; });
             document.getElementById('ap-alt-btn').addEventListener('click', () => { ap.altHold = !ap.altHold; });
             document.getElementById('ap-ias-btn').addEventListener('click', () => { ap.iasHold = !ap.iasHold; ap.autoThr = ap.iasHold; });
+            document.getElementById('ap-lnav-btn').addEventListener('click', () => { ap.lnav = !ap.lnav; });
+            document.getElementById('ap-wp-prev').addEventListener('click', () => { ap.nextWp = (ap.nextWp - 1 + FMS.waypoints.length) % FMS.waypoints.length; });
+            document.getElementById('ap-wp-next').addEventListener('click', () => { ap.nextWp = (ap.nextWp + 1) % FMS.waypoints.length; });
             document.querySelectorAll('#ap-panel [data-knob]').forEach(btn => {
                 btn.addEventListener('click', () => {
                     const knob = btn.dataset.knob;
@@ -2415,6 +2593,24 @@
             });
         }
         bindAP();
+
+        // -------- Systems (engine fail) wiring — engine buttons rebuilt when type changes
+        function rebuildEngineButtons() {
+            const row = document.getElementById('eng-row');
+            row.innerHTML = '';
+            for (let i = 0; i < STATE.spec.engines; i++) {
+                const b = document.createElement('button');
+                b.className = 'eng-btn';
+                b.innerText = 'E' + (i + 1);
+                b.addEventListener('click', () => {
+                    if (STATE.engineFail[i]) STATE.engineFail[i] = false;
+                    else failEngine(i);
+                });
+                row.appendChild(b);
+            }
+        }
+        document.getElementById('eng-restore').addEventListener('click', () => restoreEngines());
+        rebuildEngineButtons();
 
         // =====================================================================
         // Main loop
