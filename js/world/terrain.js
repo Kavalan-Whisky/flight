@@ -18,9 +18,20 @@ function valueNoise(x, y) {
         v
     );
 }
+// Distance from a point to an axis-aligned rectangle (0 when inside).
+function distToBox(px, pz, minX, maxX, minZ, maxZ) {
+    const dx = Math.max(minX - px, 0, px - maxX);
+    const dz = Math.max(minZ - pz, 0, pz - maxZ);
+    return Math.sqrt(dx * dx + dz * dz);
+}
+
 export function terrainHeight(x, z) {
-    const d = Math.sqrt(x * x + z * z);
-    const pad = THREE.MathUtils.smoothstep(d, 600, 1400);
+    // Flatten the whole airport footprint — main runway 36, the crossing
+    // runway 08/26, and the terminal corridor — then ramp up into hills so
+    // the mountains never poke through the strips.
+    const dMain  = distToBox(x, z, -220, 520, -560, 2960); // rwy 36 + terminal/taxiway
+    const dCross = distToBox(x, z, -1320, 1320, 440, 760);  // rwy 08/26
+    const pad = THREE.MathUtils.smoothstep(Math.min(dMain, dCross), 0, 700);
     let h = 0;
     h += valueNoise(x * 0.0012, z * 0.0012) * 220;
     h += valueNoise(x * 0.005,  z * 0.005)  * 35;
