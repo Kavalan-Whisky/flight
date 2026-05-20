@@ -301,5 +301,5 @@ export function failEngine(idx) {
 
 export function restoreEngines() {
     STATE.engineFail = [false, false, false, false];
-    STATE.engineN1 = [1, 1, 1, 1];
+    STATE.engineN1 = [0.21, 0.21, 0.21, 0.21];
 }

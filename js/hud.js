@@ -22,27 +22,73 @@ function els() {
     return _els;
 }
 
+// Cached HUD display elements to reduce DOM queries
+let _hudCache = null;
+function hudCache() {
+    if (_hudCache) return _hudCache;
+    _hudCache = {
+        speed: document.getElementById('hud-speed'),
+        mach: document.getElementById('hud-mach'),
+        alt: document.getElementById('hud-alt'),
+        vs: document.getElementById('hud-vs'),
+        throttle: document.getElementById('hud-throttle'),
+        throttleBar: document.getElementById('hud-throttle-bar'),
+        n1: document.getElementById('hud-n1'),
+        n1Bar: document.getElementById('hud-n1-bar'),
+        flaps: document.getElementById('hud-flaps'),
+        gear: document.getElementById('hud-gear'),
+        aoa: document.getElementById('hud-aoa'),
+        headingMarker: document.getElementById('heading-marker'),
+        windDir: document.getElementById('wind-dir'),
+        windSpd: document.getElementById('wind-spd'),
+        windGld: document.getElementById('wind-gld'),
+        ilsLocDiamond: document.getElementById('ils-loc-diamond'),
+        ilsGsDiamond: document.getElementById('ils-gs-diamond'),
+        apFmaText: document.getElementById('ap-fma-text'),
+        apMaster: document.getElementById('ap-master'),
+        apAt: document.getElementById('ap-at'),
+        apAppr: document.getElementById('ap-appr'),
+        apHdgBtn: document.getElementById('ap-hdg-btn'),
+        apAltBtn: document.getElementById('ap-alt-btn'),
+        apIasBtn: document.getElementById('ap-ias-btn'),
+        apHdgVal: document.getElementById('ap-hdg-val'),
+        apAltVal: document.getElementById('ap-alt-val'),
+        apIasVal: document.getElementById('ap-ias-val'),
+        apLnavBtn: document.getElementById('ap-lnav-btn'),
+        apWpName: document.getElementById('ap-wp-name'),
+        sysFuel: document.getElementById('sys-fuel'),
+        sysFuelBar: document.getElementById('sys-fuel-bar'),
+        sysEndur: document.getElementById('sys-endur'),
+        sysDmg: document.getElementById('sys-dmg'),
+        sysDmgBar: document.getElementById('sys-dmg-bar'),
+        engRow: document.getElementById('eng-row'),
+        todClock: document.getElementById('tod-clock'),
+    };
+    return _hudCache;
+}
+
 export function updateHUD(dt) {
     const e = els();
+    const h = hudCache();
     const spec = STATE.spec;
     const ias = STATE.iasKt;
     const altFt = aircraft.position.y * M_TO_FT;
 
-    document.getElementById('hud-speed').innerText = Math.max(0, Math.round(ias));
-    document.getElementById('hud-mach').innerText = STATE.machNumber.toFixed(2);
-    document.getElementById('hud-alt').innerText = Math.max(0, Math.round(altFt));
-    document.getElementById('hud-vs').innerText = Math.round(STATE.verticalSpeedFpm);
-    document.getElementById('hud-throttle').innerText = Math.round(STATE.throttle * 100) + '%';
-    document.getElementById('hud-throttle-bar').style.width = (STATE.throttle * 100) + '%';
-    document.getElementById('hud-n1').innerText = Math.round(STATE.n1 * 100) + '%';
-    document.getElementById('hud-n1-bar').style.width = (STATE.n1 * 100) + '%';
-    document.getElementById('hud-flaps').innerText = STATE.flapsNotch === 0 ? 'UP' : (FLAPS[STATE.flapsNotch].deg + '°');
-    document.getElementById('hud-gear').innerText = STATE.gearDown ? 'DOWN' : 'UP';
-    document.getElementById('hud-aoa').innerText = STATE.aoaDeg.toFixed(1) + '°';
+    h.speed.innerText = Math.max(0, Math.round(ias));
+    h.mach.innerText = STATE.machNumber.toFixed(2);
+    h.alt.innerText = Math.max(0, Math.round(altFt));
+    h.vs.innerText = Math.round(STATE.verticalSpeedFpm);
+    h.throttle.innerText = Math.round(STATE.throttle * 100) + '%';
+    h.throttleBar.style.width = (STATE.throttle * 100) + '%';
+    h.n1.innerText = Math.round(STATE.n1 * 100) + '%';
+    h.n1Bar.style.width = (STATE.n1 * 100) + '%';
+    h.flaps.innerText = STATE.flapsNotch === 0 ? 'UP' : (FLAPS[STATE.flapsNotch].deg + '°');
+    h.gear.innerText = STATE.gearDown ? 'DOWN' : 'UP';
+    h.aoa.innerText = STATE.aoaDeg.toFixed(1) + '°';
 
     const nose = NOSE_LOCAL.clone().applyQuaternion(aircraft.quaternion);
     let hdg = (Math.atan2(nose.x, nose.z) * 180 / Math.PI + 360) % 360;
-    document.getElementById('heading-marker').innerText = String(Math.round(hdg)).padStart(3, '0');
+    h.headingMarker.innerText = String(Math.round(hdg)).padStart(3, '0');
 
     const eul = new THREE.Euler().setFromQuaternion(aircraft.quaternion, 'ZYX');
     const pitchDeg = THREE.MathUtils.radToDeg(eul.x);
@@ -72,24 +118,22 @@ export function updateHUD(dt) {
     const windMag = w.length() * MS_TO_KT;
     const windFromRad = Math.atan2(-w.x, -w.z);
     const windFromDeg = ((windFromRad * 180 / Math.PI) + 360) % 360;
-    document.getElementById('wind-dir').innerText = String(Math.round(windFromDeg)).padStart(3, '0');
-    document.getElementById('wind-spd').innerText = Math.round(windMag);
+    h.windDir.innerText = String(Math.round(windFromDeg)).padStart(3, '0');
+    h.windSpd.innerText = Math.round(windMag);
     const gsKt = Math.sqrt(STATE.velocity.x * STATE.velocity.x + STATE.velocity.z * STATE.velocity.z) * MS_TO_KT;
-    document.getElementById('wind-gld').innerText = Math.round(gsKt);
+    h.windGld.innerText = Math.round(gsKt);
 
     const ils = computeILS();
-    const locD = document.getElementById('ils-loc-diamond');
-    const gsD  = document.getElementById('ils-gs-diamond');
     if (ils.valid) {
-        locD.style.display = '';
-        gsD.style.display = '';
+        h.ilsLocDiamond.style.display = '';
+        h.ilsGsDiamond.style.display = '';
         const lx = THREE.MathUtils.clamp(ils.locDeg / 2.5, -1, 1) * 50;
         const gy = THREE.MathUtils.clamp(ils.gsDeg / 0.7, -1, 1) * 50;
-        locD.setAttribute('transform', `translate(${lx} 0)`);
-        gsD.setAttribute('transform', `translate(0 ${gy})`);
+        h.ilsLocDiamond.setAttribute('transform', `translate(${lx} 0)`);
+        h.ilsGsDiamond.setAttribute('transform', `translate(0 ${gy})`);
     } else {
-        locD.style.display = 'none';
-        gsD.style.display = 'none';
+        h.ilsLocDiamond.style.display = 'none';
+        h.ilsGsDiamond.style.display = 'none';
     }
 
     const ap = STATE.ap;
@@ -102,41 +146,43 @@ export function updateHUD(dt) {
         else if (ap.hdgHold) fma.push('HDG ' + String(Math.round(ap.hdgTarget)).padStart(3,'0'));
         if (ap.gsCaptured) {} else if (ap.altHold) fma.push('ALT ' + ap.altTarget);
     }
-    document.getElementById('ap-fma-text').innerHTML = fma.join(' &middot; ') || '&nbsp;';
-    for (const id of ['ap-master','ap-at','ap-appr','ap-hdg-btn','ap-alt-btn','ap-ias-btn']) {
-        const el = document.getElementById(id);
-        const flags = {
-            'ap-master': ap.masterOn, 'ap-at': ap.autoThr, 'ap-appr': ap.apprArmed,
-            'ap-hdg-btn': ap.hdgHold, 'ap-alt-btn': ap.altHold, 'ap-ias-btn': ap.iasHold,
-        };
-        el.classList.toggle('on', !!flags[id]);
+    h.apFmaText.innerHTML = fma.join(' &middot; ') || '&nbsp;';
+    const apButtonIds = [
+        { el: h.apMaster, flag: ap.masterOn },
+        { el: h.apAt, flag: ap.autoThr },
+        { el: h.apAppr, flag: ap.apprArmed },
+        { el: h.apHdgBtn, flag: ap.hdgHold },
+        { el: h.apAltBtn, flag: ap.altHold },
+        { el: h.apIasBtn, flag: ap.iasHold },
+    ];
+    for (const btn of apButtonIds) {
+        btn.el.classList.toggle('on', !!btn.flag);
     }
-    document.getElementById('ap-hdg-val').innerText = String(Math.round(ap.hdgTarget)).padStart(3,'0');
-    document.getElementById('ap-alt-val').innerText = ap.altTarget;
-    document.getElementById('ap-ias-val').innerText = ap.iasTarget;
-    document.getElementById('ap-lnav-btn').classList.toggle('on', ap.lnav);
+    h.apHdgVal.innerText = String(Math.round(ap.hdgTarget)).padStart(3,'0');
+    h.apAltVal.innerText = ap.altTarget;
+    h.apIasVal.innerText = ap.iasTarget;
+    h.apLnavBtn.classList.toggle('on', ap.lnav);
     const wp = FMS.waypoints[ap.nextWp];
-    document.getElementById('ap-wp-name').innerText = wp ? wp.name : '---';
+    h.apWpName.innerText = wp ? wp.name : '---';
 
     const fuelPct = STATE.fuelStartKg > 0 ? STATE.fuelKg / STATE.fuelStartKg : 0;
-    document.getElementById('sys-fuel').innerText = Math.round(STATE.fuelKg) + ' kg';
-    document.getElementById('sys-fuel-bar').style.width = (fuelPct * 100) + '%';
+    h.sysFuel.innerText = Math.round(STATE.fuelKg) + ' kg';
+    h.sysFuelBar.style.width = (fuelPct * 100) + '%';
     const burnNow = STATE.engineN1.slice(0, spec.engines)
         .reduce((a, n) => a + Math.max(0, (n - 0.18) / 0.82) * spec.fuelBurnKgs, 0);
     const endurSec = burnNow > 0.01 ? STATE.fuelKg / burnNow : Infinity;
     if (isFinite(endurSec)) {
         const hh = Math.floor(endurSec / 3600);
         const mm = Math.floor((endurSec % 3600) / 60);
-        document.getElementById('sys-endur').innerText = String(hh).padStart(2,'0') + ':' + String(mm).padStart(2,'0');
+        h.sysEndur.innerText = String(hh).padStart(2,'0') + ':' + String(mm).padStart(2,'0');
     } else {
-        document.getElementById('sys-endur').innerText = '--:--';
+        h.sysEndur.innerText = '--:--';
     }
-    document.getElementById('sys-dmg').innerText = Math.round(STATE.damage * 100) + '%';
-    document.getElementById('sys-dmg-bar').style.width = (STATE.damage * 100) + '%';
+    h.sysDmg.innerText = Math.round(STATE.damage * 100) + '%';
+    h.sysDmgBar.style.width = (STATE.damage * 100) + '%';
 
-    const engRow = document.getElementById('eng-row');
-    for (let i = 0; i < engRow.children.length; i++) {
-        const b = engRow.children[i];
+    for (let i = 0; i < h.engRow.children.length; i++) {
+        const b = h.engRow.children[i];
         const failed = STATE.engineFail[i] || (STATE.fuelKg <= 0);
         b.classList.toggle('fail', failed);
         b.innerText = 'E' + (i + 1) + ' ' + Math.round(STATE.engineN1[i] * 100) + '%';
@@ -202,9 +248,9 @@ export function updateSky(dt) {
         b.material.color.setRGB(0.2, 1.0, 0.4 + 0.4 * pulse);
     }
 
+    const h = hudCache();
     const totalMin = Math.floor(phase * 1440);
     const hh = String(Math.floor(totalMin / 60)).padStart(2, '0');
     const mm = String(totalMin % 60).padStart(2, '0');
-    const clockEl = document.getElementById('tod-clock');
-    if (clockEl) clockEl.innerText = `${hh}:${mm}`;
+    if (h.todClock) h.todClock.innerText = `${hh}:${mm}`;
 }
