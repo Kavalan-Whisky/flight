@@ -204,10 +204,22 @@ export function physicsStep(dt) {
         }
     }
 
+    // Coordinated turn. A banked wing tilts its lift vector, and that
+    // horizontal component is what curves the flight path. We yaw the nose to
+    // follow the curving velocity (the sign here matters: a right bank must
+    // swing the nose right, not left) and add a modest boost so turns feel
+    // responsive at jet speeds. The boost is applied to BOTH the heading and
+    // the horizontal velocity so the turn stays coordinated (no sideslip).
     const bank = Math.atan2(right.y, Math.sqrt(right.x * right.x + right.z * right.z));
     if (Math.abs(bank) > 0.03 && speed > 10) {
-        const turnRate = (G * Math.tan(bank)) / Math.max(speed, 30);
-        aircraft.rotateOnAxis(UP_LOCAL, -turnRate * dt);
+        const TURN_BOOST = 1.7;
+        const baseRate = (G * Math.tan(bank)) / Math.max(speed, 30);
+        aircraft.rotateOnAxis(UP_LOCAL, baseRate * TURN_BOOST * dt);
+        const extra = baseRate * (TURN_BOOST - 1) * dt;
+        const c = Math.cos(extra), s = Math.sin(extra);
+        const vx = vel.x, vz = vel.z;
+        vel.x = vx * c + vz * s;
+        vel.z = -vx * s + vz * c;
     }
 
     if (input.shift) STATE.throttle = Math.min(1, STATE.throttle + 0.35 * dt);
