@@ -65,7 +65,7 @@ export const STATE = {
     type: '737',
     spec: AIRCRAFT['737'],
     throttle: 0,
-    n1: 0.21,
+    n1: 0,
     flapsNotch: 0,
     gearDown: true,
     brakes: false,
@@ -91,7 +91,7 @@ export const STATE = {
     lookPitch: 0,
     fuelKg: 0,
     fuelStartKg: 0,
-    engineN1: [1, 1, 1, 1],
+    engineN1: [0, 0, 0, 0],
     engineFail: [false, false, false, false],
     ap: {
         masterOn: false,
