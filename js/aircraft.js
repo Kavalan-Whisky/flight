@@ -264,7 +264,7 @@ export function resetAircraft() {
     const spec = AIRCRAFT[STATE.type];
     STATE.velocity.set(0, 0, 0);
     STATE.throttle = 0;
-    STATE.n1 = 0.21;
+    STATE.n1 = 0;
     STATE.flapsNotch = 0;
     STATE.gearDown = true;
     STATE.brakes = true;
@@ -301,5 +301,5 @@ export function failEngine(idx) {
 
 export function restoreEngines() {
     STATE.engineFail = [false, false, false, false];
-    STATE.engineN1 = [1, 1, 1, 1];
+    STATE.engineN1 = [0, 0, 0, 0];
 }

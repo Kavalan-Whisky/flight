@@ -37,7 +37,7 @@ const cloudLayer = new THREE.Group();
     const layerMat = new THREE.SpriteMaterial({
         color: 0xffffff, opacity: 0.55, transparent: true, depthWrite: false, map: cloudTex,
     });
-    for (let i = 0; i < 800; i++) {
+    for (let i = 0; i < 350; i++) {
         const s = new THREE.Sprite(layerMat);
         const r = Math.sqrt(Math.random()) * 7000;
         const a = Math.random() * Math.PI * 2;

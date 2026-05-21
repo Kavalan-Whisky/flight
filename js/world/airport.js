@@ -111,11 +111,19 @@ export const RUNWAY_WID = 45;
     scene.add(tw);
 
     const ycMat = new THREE.MeshStandardMaterial({ color: 0xe8c200, emissive: 0x202000, roughness: 0.6 });
-    for (let z = -100; z < RUNWAY_LEN - 250; z += 8) {
-        const d = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 4), ycMat);
-        d.rotation.x = -Math.PI / 2;
-        d.position.set(RUNWAY_WID / 2 + 80, 0.06, z);
-        scene.add(d);
+    {
+        const z0 = -100, z1 = RUNWAY_LEN - 250, step = 8;
+        const count = Math.ceil((z1 - z0) / step);
+        const inst = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.5, 4), ycMat, count);
+        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+        const sc = new THREE.Vector3(1, 1, 1);
+        const m = new THREE.Matrix4();
+        for (let i = 0; i < count; i++) {
+            m.compose(new THREE.Vector3(RUNWAY_WID / 2 + 80, 0.06, z0 + i * step), q, sc);
+            inst.setMatrixAt(i, m);
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        scene.add(inst);
     }
     for (const z of [50, 800, 1600, 2400]) {
         const c = new THREE.Mesh(

@@ -8,7 +8,7 @@ export const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 
 
 export const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
-renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setPixelRatio(Math.min(1.5, devicePixelRatio));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -19,7 +19,7 @@ const sunDir = new THREE.Vector3(0.6, 1.0, 0.3).normalize();
 export const sun = new THREE.DirectionalLight(0xfff2d0, 2.4);
 sun.position.copy(sunDir).multiplyScalar(1000);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(1024, 1024);
 sun.shadow.camera.near = 100;
 sun.shadow.camera.far = 2500;
 sun.shadow.camera.left = -400;
