@@ -51,7 +51,10 @@ function canvasTex(w, h, draw) {
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
-function runwayTexture(numA, numB) {
+// numNorth/numSouth: designators at the local -Z / +Z ends. Canvas top maps
+// to the -Z end; numbers must read correctly to a pilot approaching that
+// threshold (top of the digits pointing down the runway, away from them).
+function runwayTexture(numNorth, numSouth) {
   return canvasTex(256, 2048, (g, w, h) => {
     g.fillStyle = '#33373b'; g.fillRect(0, 0, w, h);
     // asphalt noise + rubber deposits
@@ -69,7 +72,7 @@ function runwayTexture(numA, numB) {
       for (let i = 0; i < 8; i++) g.fillRect(18 + i * 28, flip ? y0 - 90 : y0, 15, 90); // piano keys
       g.save();
       g.translate(w / 2, flip ? y0 - 190 : y0 + 190);
-      if (flip) g.rotate(Math.PI);
+      if (!flip) g.rotate(Math.PI);
       g.font = 'bold 92px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText(num, 0, 0); g.restore();
       // touchdown-zone bars
@@ -78,7 +81,7 @@ function runwayTexture(numA, numB) {
         g.fillRect(w * 0.24, y, w * 0.13, 46); g.fillRect(w * 0.63, y, w * 0.13, 46);
       }
     };
-    threshold(26, false, numA); threshold(h - 26, true, numB);
+    threshold(26, false, numNorth); threshold(h - 26, true, numSouth);
   });
 }
 const buildingTexture = () => canvasTex(128, 256, (g, w, h) => {
@@ -260,7 +263,7 @@ function buildAirport(scene) {
   // Grass infield + runway + shoulders
   g.add(flat(760, 3900, MAT.grass, 0, 0, 0.02));
   const rwy = flat(RUNWAY.width, RUNWAY.length,
-    new THREE.MeshStandardMaterial({ map: runwayTexture('36', '18'), roughness: 0.94 }), 0, 0, 0.09);
+    new THREE.MeshStandardMaterial({ map: runwayTexture('18', '36'), roughness: 0.94 }), 0, 0, 0.09);
   g.add(rwy);
   g.add(flat(150, 150, MAT.asphalt, 0, -RUNWAY.length / 2 - 40, 0.05)); // blast pads
   g.add(flat(150, 150, MAT.asphalt, 0, RUNWAY.length / 2 + 40, 0.05));
@@ -365,7 +368,7 @@ function buildNorthField(scene) {
   g.rotation.y = -NORTH_FIELD.heading * D2R;
   g.add(flat(240, 1900, MAT.grass, 0, 0, 0.02));
   g.add(flat(NORTH_FIELD.width, NORTH_FIELD.length,
-    new THREE.MeshStandardMaterial({ map: runwayTexture('04', '22'), roughness: 0.95 }), 0, 0, 0.09));
+    new THREE.MeshStandardMaterial({ map: runwayTexture('22', '04'), roughness: 0.95 }), 0, 0, 0.09));
   g.add(flat(160, 320, MAT.concrete, 130, 200, 0.05));
   g.add(box(46, 11, 34, new THREE.MeshStandardMaterial({ color: 0xc7b299, roughness: 0.85 }), 170, 5.5, 260));
   g.add(box(30, 8, 22, new THREE.MeshStandardMaterial({ color: 0x9db3a8, roughness: 0.85 }), 165, 4, 150));
