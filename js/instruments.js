@@ -74,6 +74,7 @@ export function drawPFD(ctx, w, h) {
     { vmo: S.spec.vmo, stall: S.spec.vStall * (1 - S.flapsIdx * 0.09), label: 'KT' });
   tape(ctx, w * 0.81, h * 0.07, w * 0.175, h * 0.72, S.altFt, 20, 100, v => Math.round(v),
     { label: 'FT', target: S.ap.alt ? S.ap.altTarget : null });
+  drawAoA(ctx, w, h);
   // VS readout
   ctx.fillStyle = '#0a0d11'; ctx.fillRect(w * 0.81, h * 0.8, w * 0.175, h * 0.07);
   ctx.strokeStyle = '#5a646e'; ctx.strokeRect(w * 0.81, h * 0.8, w * 0.175, h * 0.07);
@@ -116,6 +117,71 @@ export function drawPFD(ctx, w, h) {
     ctx.fillStyle = '#fff'; ctx.font = `800 ${h * 0.048}px Arial`;
     ctx.fillText(S.warning || S.gpws, cx, h * 0.185);
   }
+}
+
+// ── AoA indicator (攻角指示器) ─────────────────────────────────────────────
+// Vertical gauge on the left edge of the attitude ball, MSFS/A320 style.
+// Bands are tied to the flight model's critical AoA for the current
+// aircraft + flap setting: green = normal, amber = approaching stall,
+// red = at/past critical AoA. Display value is smoothed so turbulence
+// doesn't make the needle buzz.
+const aoaDisp = { v: null, t: 0 };
+function drawAoA(ctx, w, h) {
+  const now = performance.now() / 1000;
+  const dt = Math.min(0.1, Math.max(0, now - aoaDisp.t));
+  aoaDisp.t = now;
+  if (aoaDisp.v === null || Math.abs(S.aoaDeg - aoaDisp.v) > 25) aoaDisp.v = S.aoaDeg;
+  else aoaDisp.v += (S.aoaDeg - aoaDisp.v) * (1 - Math.exp(-dt * 9));
+  const aoa = aoaDisp.v;
+
+  const crit = (S.spec.kind === 'jet' ? 15.5 : 16.5) + S.flapsIdx * 0.6;
+  const LO = -5, HI = 20;                       // gauge scale, degrees
+  const x = w * 0.206, gw = w * 0.032;          // gauge column
+  const yT = h * 0.16, yB = h * 0.72;           // top/bottom of scale
+  const yOf = v => yB - (clamp(v, LO, HI) - LO) / (HI - LO) * (yB - yT);
+
+  // backing
+  ctx.fillStyle = 'rgba(5,10,16,0.82)';
+  ctx.fillRect(x - w * 0.008, yT - h * 0.055, gw + w * 0.045, (yB - yT) + h * 0.13);
+  ctx.strokeStyle = 'rgba(120,150,180,0.45)'; ctx.lineWidth = 1;
+  ctx.strokeRect(x - w * 0.008, yT - h * 0.055, gw + w * 0.045, (yB - yT) + h * 0.13);
+
+  // colour bands (drawn bottom-up: green, amber, red)
+  const band = (v0, v1, col) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(x, yOf(v1), gw, Math.max(0, yOf(v0) - yOf(v1)));
+  };
+  band(LO, crit - 4, '#1d9e4b');
+  band(crit - 4, crit, '#ffb000');
+  band(crit, HI, '#e02020');
+
+  // ticks + labels every 5°
+  ctx.font = `600 ${h * 0.03}px Arial`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  for (let v = 0; v <= 20; v += 5) {
+    const yy = yOf(v);
+    ctx.fillStyle = '#fff'; ctx.fillRect(x, yy - 1, gw, 2);
+    ctx.fillStyle = '#cfe0ee'; ctx.fillText(String(v), x + gw + w * 0.008, yy);
+  }
+  // critical-AoA marker line
+  ctx.fillStyle = '#fff'; ctx.fillRect(x - w * 0.006, yOf(crit) - 1.5, gw + w * 0.012, 3);
+
+  // needle: white triangle + line at current AoA, red when stalled
+  const ny = yOf(aoa);
+  ctx.fillStyle = S.stall ? '#ff4030' : '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(x - w * 0.002, ny);
+  ctx.lineTo(x - w * 0.032, ny - h * 0.022);
+  ctx.lineTo(x - w * 0.032, ny + h * 0.022);
+  ctx.closePath(); ctx.fill();
+  ctx.fillRect(x, ny - 1.5, gw, 3);
+
+  // label + digital readout
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#9fb3c8'; ctx.font = `700 ${h * 0.032}px Arial`;
+  ctx.fillText('AOA', x + gw + w * 0.008, yT - h * 0.03);
+  ctx.fillStyle = S.stall ? '#ff5040' : aoa > crit - 4 ? '#ffb000' : '#7ee787';
+  ctx.font = `800 ${h * 0.038}px Arial`;
+  ctx.fillText(`${aoa.toFixed(1)}°`, x + gw + w * 0.008, yB + h * 0.04);
 }
 
 function tape(ctx, x, y, w, h, value, minor, major, fmt, opts = {}) {
