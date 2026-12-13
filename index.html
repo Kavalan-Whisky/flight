@@ -1,483 +1,385 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Boeing Flight Simulator</title>
-    <style>
-        :root {
-            --hud-green: #00ff88;
-            --hud-amber: #ffb000;
-            --hud-red: #ff4040;
-        }
-        html, body { margin: 0; padding: 0; overflow: hidden; background: #000; font-family: 'Consolas', 'Monaco', monospace; color: #fff; }
-        canvas { display: block; }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Flight Simulator — Kavalan</title>
+<style>
+  :root{
+    --msfs-blue:#0a6ed1; --msfs-cyan:#19b5e6; --panel:rgba(8,17,28,.82);
+    --panel2:rgba(13,26,42,.88); --line:rgba(120,190,240,.28);
+    --txt:#eef5fb; --dim:#9fb8cc; --green:#39d353; --amber:#ffb000; --red:#ff5040;
+  }
+  *{box-sizing:border-box; -webkit-user-select:none; user-select:none}
+  html,body{margin:0;padding:0;overflow:hidden;background:#06101c;color:var(--txt);
+    font-family:"Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif}
+  canvas.webgl{display:block}
+  button{font-family:inherit;cursor:pointer}
+  .hidden{display:none!important}
 
-        #hud {
-            position: absolute; inset: 0; pointer-events: none;
-            color: var(--hud-green);
-            text-shadow: 0 0 4px rgba(0,255,136,0.6);
-            font-size: 14px;
-            letter-spacing: 0.5px;
-        }
+  /* ── Main menu (MSFS World Map style) ─────────────────────────────── */
+  #menu{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;
+    background:linear-gradient(180deg,rgba(4,12,22,.62) 0%,rgba(4,12,22,.08) 26%,
+      rgba(4,12,22,.05) 55%,rgba(4,12,22,.78) 100%)}
+  #menu-top{display:flex;align-items:center;gap:18px;padding:16px 30px 6px}
+  #menu-top .logo{font-size:15px;letter-spacing:.42em;font-weight:300;color:#cfe8fa}
+  #menu-top .logo b{font-weight:800;color:#fff}
+  #menu-top nav{display:flex;gap:4px;margin-left:26px}
+  #menu-top nav span{padding:7px 16px;font-size:13px;letter-spacing:.14em;color:var(--dim);
+    border-bottom:2px solid transparent}
+  #menu-top nav span.active{color:#fff;border-bottom-color:var(--msfs-cyan)}
+  #menu-top .pilot{margin-left:auto;text-align:right;font-size:12px;color:var(--dim)}
+  #menu-top .pilot b{display:block;font-size:15px;color:#fff;letter-spacing:.06em}
+  #menu h1{margin:8px 30px 2px;font-size:44px;font-weight:200;letter-spacing:.02em;
+    text-shadow:0 2px 18px rgba(0,0,0,.55)}
+  #menu h1 b{font-weight:700}
+  #menu .subtitle{margin:0 30px 14px;color:#cfe4f4;font-size:15px;text-shadow:0 1px 8px rgba(0,0,0,.6)}
+  #menu-grid{flex:1;display:grid;grid-template-columns:400px 1fr 330px;gap:16px;
+    padding:0 30px;min-height:0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:6px;
+    backdrop-filter:blur(10px);padding:16px;overflow-y:auto;scrollbar-width:thin}
+  .card h2{margin:0 0 4px;font-size:12px;letter-spacing:.3em;color:var(--msfs-cyan);font-weight:700}
+  .card .hint{font-size:12px;color:var(--dim);margin-bottom:12px}
+  .plane-card{display:flex;gap:12px;width:100%;text-align:left;background:rgba(255,255,255,.045);
+    border:1px solid rgba(255,255,255,.09);border-radius:6px;padding:11px 12px;margin-bottom:9px;color:var(--txt);
+    transition:border-color .15s,background .15s}
+  .plane-card:hover{background:rgba(25,140,220,.16)}
+  .plane-card.sel{border-color:var(--msfs-cyan);background:rgba(10,110,209,.28);
+    box-shadow:0 0 0 1px var(--msfs-cyan) inset}
+  .plane-card .thumb{font-size:34px;line-height:1.15}
+  .plane-card .pname{font-size:16px;font-weight:700}
+  .plane-card .pmaker{font-size:10px;letter-spacing:.28em;color:var(--msfs-cyan)}
+  .plane-card .pdesc{font-size:12px;color:var(--dim);margin-top:2px;line-height:1.35}
+  .plane-card .pstats{font-size:11px;color:#c7dcee;margin-top:5px;display:flex;gap:12px;flex-wrap:wrap}
+  #map-wrap{display:flex;flex-direction:column}
+  #worldmap{flex:1;width:100%;min-height:220px;border-radius:4px;background:#0a1a2a;cursor:pointer}
+  .start-list{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+  .start-btn{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);color:var(--txt);
+    border-radius:6px;padding:9px 11px;text-align:left}
+  .start-btn:hover{background:rgba(25,140,220,.18)}
+  .start-btn.sel{border-color:var(--msfs-cyan);background:rgba(10,110,209,.3)}
+  .start-btn .sname{font-weight:700;font-size:14px}
+  .start-btn .ssub{font-size:11px;color:var(--dim)}
+  .wx-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .wx-btn{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);color:var(--txt);
+    border-radius:6px;padding:9px 6px;font-size:13px;text-align:center}
+  .wx-btn .wic{font-size:20px;display:block}
+  .wx-btn:hover{background:rgba(25,140,220,.18)}
+  .wx-btn.sel{border-color:var(--msfs-cyan);background:rgba(10,110,209,.3)}
+  .cond-label{font-size:11px;letter-spacing:.22em;color:var(--dim);margin:16px 0 7px}
+  .cond-label:first-of-type{margin-top:2px}
+  #tod-row{display:flex;align-items:center;gap:10px}
+  #tod-clock{font-size:21px;font-weight:700;min-width:64px}
+  input[type=range]{flex:1;accent-color:var(--msfs-cyan);height:4px}
+  .tod-presets{display:flex;gap:6px;margin-top:8px}
+  .tod-presets button{flex:1;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);
+    color:var(--txt);border-radius:4px;padding:6px 0;font-size:12px}
+  .tod-presets button:hover{background:rgba(25,140,220,.25)}
+  #flight-plan{margin-top:16px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.09);
+    border-radius:6px;padding:11px 12px;font-size:13px;line-height:1.55}
+  #flight-plan b{color:#fff}
+  #flight-plan .fp-dim{color:var(--dim)}
+  #menu-bottom{display:flex;align-items:center;gap:18px;padding:16px 30px 22px}
+  #menu-bottom .keys{font-size:12px;color:#b9d2e6;text-shadow:0 1px 6px rgba(0,0,0,.7);line-height:1.7}
+  kbd{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);border-bottom-width:2px;
+    border-radius:3px;padding:0 5px;font-family:inherit;font-size:11px}
+  #fly-btn{margin-left:auto;background:linear-gradient(180deg,#1293e8,#0a6ed1);color:#fff;border:none;
+    font-size:21px;font-weight:800;letter-spacing:.24em;padding:17px 74px;border-radius:4px;
+    box-shadow:0 6px 28px rgba(10,140,230,.5);transition:transform .12s,filter .12s}
+  #fly-btn:hover{filter:brightness(1.14);transform:translateY(-1px)}
 
-        .panel { position: absolute; pointer-events: auto; }
+  /* ── Loading ──────────────────────────────────────────────────────── */
+  #loading{position:fixed;inset:0;z-index:40;background:#050e18;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:16px}
+  #loading .l-title{font-size:30px;font-weight:200;letter-spacing:.3em}
+  #loading .l-sub{color:var(--dim);font-size:14px}
+  #load-bar-wrap{width:min(560px,80vw);height:5px;background:rgba(255,255,255,.14);border-radius:3px;overflow:hidden}
+  #load-bar{height:100%;width:0;background:linear-gradient(90deg,var(--msfs-blue),var(--msfs-cyan));transition:width .25s}
+  #load-tip{color:#c7dcee;font-size:13px;max-width:560px;text-align:center;line-height:1.5}
 
-        #aircraft-select {
-            top: 16px; right: 16px;
-            background: rgba(0,15,30,0.75);
-            border: 1px solid rgba(0,255,136,0.35);
-            padding: 10px 12px;
-            border-radius: 4px;
-            font-size: 12px;
-        }
-        #aircraft-select select {
-            background: #001020; color: var(--hud-green);
-            border: 1px solid rgba(0,255,136,0.4);
-            padding: 4px 6px; font-family: inherit; font-size: 12px;
-            outline: none;
-        }
-        #aircraft-select label { display: block; margin-bottom: 4px; opacity: 0.7; }
+  /* ── In-flight HUD ────────────────────────────────────────────────── */
+  #hud{position:fixed;inset:0;z-index:10;pointer-events:none}
+  #toolbar{position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;gap:2px;
+    background:rgba(8,17,28,.66);border:1px solid var(--line);border-radius:6px;padding:4px;
+    pointer-events:auto;backdrop-filter:blur(8px)}
+  #toolbar button{background:transparent;border:none;color:#d8ecfa;font-size:17px;
+    width:44px;height:38px;border-radius:4px;position:relative}
+  #toolbar button:hover{background:rgba(25,140,220,.3)}
+  #toolbar button.on{background:rgba(10,110,209,.55);color:#fff}
+  #toolbar button .tip{position:absolute;top:44px;left:50%;transform:translateX(-50%);white-space:nowrap;
+    background:rgba(5,12,20,.92);padding:3px 8px;border-radius:3px;font-size:11px;opacity:0;pointer-events:none}
+  #toolbar button:hover .tip{opacity:1}
+  #pfd-wrap{position:absolute;left:18px;bottom:18px;width:352px;height:352px;
+    border-radius:8px;overflow:hidden;border:1px solid rgba(140,200,245,.35);
+    box-shadow:0 8px 30px rgba(0,0,0,.5)}
+  #nd-wrap{position:absolute;left:382px;bottom:18px;width:300px;height:300px;
+    border-radius:8px;overflow:hidden;border:1px solid rgba(140,200,245,.35);
+    box-shadow:0 8px 30px rgba(0,0,0,.5)}
+  #pfd,#nd{width:100%;height:100%;display:block}
+  #engine-panel{position:absolute;right:18px;bottom:18px;width:238px;background:var(--panel);
+    border:1px solid var(--line);border-radius:8px;padding:12px 14px;pointer-events:auto;backdrop-filter:blur(8px)}
+  #engine-panel h3{margin:0 0 8px;font-size:10px;letter-spacing:.3em;color:var(--msfs-cyan)}
+  .n1-row{display:flex;align-items:center;gap:9px;margin:5px 0}
+  .n1-row .n1-lab{font-size:11px;color:var(--dim);width:34px}
+  .n1-bar{flex:1;height:13px;background:rgba(255,255,255,.09);border-radius:2px;overflow:hidden;position:relative}
+  .n1-fill{height:100%;background:linear-gradient(90deg,#1d9e4b,#39d353);width:20%}
+  .n1-row .n1-val{font-size:14px;font-weight:700;width:46px;text-align:right}
+  .sys-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px 12px;margin-top:10px;font-size:12px}
+  .sys-grid .k{color:var(--dim)} .sys-grid .v{text-align:right;font-weight:700}
+  .indicators{display:flex;gap:6px;margin-top:11px}
+  .ind{flex:1;text-align:center;font-size:10px;font-weight:800;letter-spacing:.08em;padding:5px 0;
+    border-radius:3px;background:rgba(255,255,255,.07);color:#5f7488;border:1px solid rgba(255,255,255,.08)}
+  .ind.on{background:rgba(57,211,83,.22);color:#7ee787;border-color:rgba(57,211,83,.55)}
+  .ind.warn{background:rgba(255,80,64,.25);color:#ffb3ab;border-color:rgba(255,80,64,.7)}
+  #throttle-track{margin-top:11px;height:8px;background:rgba(255,255,255,.09);border-radius:2px;overflow:hidden}
+  #throttle-fill{height:100%;width:0;background:linear-gradient(90deg,#0a6ed1,#19b5e6)}
+  #throttle-lab{font-size:11px;color:var(--dim);margin-top:4px;display:flex;justify-content:space-between}
+  #message{position:absolute;top:11%;left:50%;transform:translateX(-50%);font-size:21px;font-weight:700;
+    letter-spacing:.06em;text-shadow:0 2px 14px rgba(0,0,0,.8);opacity:0;transition:opacity .3s;text-align:center}
+  #big-warning{position:absolute;top:19%;left:50%;transform:translateX(-50%);font-size:34px;font-weight:900;
+    letter-spacing:.14em;color:#fff;background:rgba(190,15,10,.85);padding:8px 34px;border-radius:4px;
+    border:2px solid #ff8a7a;display:none;animation:blink .55s steps(2) infinite}
+  @keyframes blink{50%{background:rgba(120,8,5,.85)}}
+  #cam-label{position:absolute;top:64px;left:50%;transform:translateX(-50%);font-size:12px;
+    letter-spacing:.26em;color:#cfe8fa;text-shadow:0 1px 8px #000;opacity:0;transition:opacity .4s}
+  #fps{position:absolute;top:12px;right:16px;font-size:12px;color:var(--dim);text-shadow:0 1px 6px #000}
+  #simrate{position:absolute;top:32px;right:16px;font-size:12px;color:var(--amber);font-weight:700}
+  #yoke-cross{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;display:none;pointer-events:none}
+  #yoke-cross:before,#yoke-cross:after{content:"";position:absolute;background:rgba(255,230,0,.85)}
+  #yoke-cross:before{left:50%;top:0;width:2px;height:100%}
+  #yoke-cross:after{top:50%;left:0;height:2px;width:100%}
 
-        /* Airspeed tape (left) */
-        #tape-left {
-            top: 50%; left: 40px; transform: translateY(-50%);
-            width: 88px; height: 340px;
-            border: 1px solid rgba(0,255,136,0.4);
-            background: rgba(0,15,30,0.35);
-        }
-        /* Altitude tape (right) */
-        #tape-right {
-            top: 50%; right: 40px; transform: translateY(-50%);
-            width: 96px; height: 340px;
-            border: 1px solid rgba(0,255,136,0.4);
-            background: rgba(0,15,30,0.35);
-        }
-        .tape-label { position: absolute; top: -18px; left: 0; width: 100%; text-align: center; font-size: 11px; opacity: 0.7; }
-        .tape-readout {
-            position: absolute; top: 50%; left: -2px; right: -2px; transform: translateY(-50%);
-            background: #001020; border: 1px solid var(--hud-green);
-            padding: 4px 0; text-align: center; font-size: 18px; font-weight: bold;
-        }
-        .tape-sub { position: absolute; bottom: -18px; left: 0; width: 100%; text-align: center; font-size: 11px; opacity: 0.7; }
+  /* AP + environment panels */
+  .side-panel{position:absolute;top:64px;right:18px;width:264px;background:var(--panel2);
+    border:1px solid var(--line);border-radius:8px;padding:14px;pointer-events:auto;backdrop-filter:blur(10px)}
+  .side-panel h3{margin:0 0 10px;font-size:11px;letter-spacing:.28em;color:var(--msfs-cyan)}
+  .ap-row{display:flex;align-items:center;gap:7px;margin:7px 0}
+  .ap-btn{min-width:58px;padding:8px 0;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);
+    color:var(--txt);border-radius:4px;font-weight:800;font-size:13px;letter-spacing:.06em}
+  .ap-btn.on{background:rgba(57,211,83,.3);border-color:var(--green);color:#b8ffc4}
+  .ap-btn.master.on{background:rgba(10,110,209,.6);border-color:var(--msfs-cyan);color:#fff}
+  .knob{margin-left:auto;display:flex;align-items:center;gap:3px}
+  .knob button{width:26px;height:28px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);
+    color:var(--txt);border-radius:3px;font-size:13px}
+  .knob .kval{min-width:52px;text-align:center;font-size:16px;font-weight:800;color:#ffe600}
+  .env-row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+  .env-row button{flex:1;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.13);
+    color:var(--txt);border-radius:4px;padding:7px 2px;font-size:12px;white-space:nowrap}
+  .env-row button.sel{border-color:var(--msfs-cyan);background:rgba(10,110,209,.35)}
 
-        /* Attitude indicator (center, behind reticle) */
-        #attitude {
-            top: 50%; left: 50%; transform: translate(-50%, -50%);
-            width: 260px; height: 180px;
-            pointer-events: none;
-        }
-
-        /* Heading strip (top center) */
-        #heading {
-            top: 20px; left: 50%; transform: translateX(-50%);
-            width: 360px; height: 36px;
-            border: 1px solid rgba(0,255,136,0.4);
-            background: rgba(0,15,30,0.45);
-            overflow: hidden;
-        }
-        #heading-marker {
-            position: absolute; top: 0; left: 50%; transform: translateX(-50%);
-            width: 56px; padding: 2px 0;
-            text-align: center; background: #001020;
-            border-left: 1px solid var(--hud-green); border-right: 1px solid var(--hud-green);
-            font-size: 16px; font-weight: bold;
-        }
-
-        /* Engine / throttle panel (bottom left) */
-        #engine {
-            bottom: 20px; left: 20px;
-            background: rgba(0,15,30,0.75);
-            border: 1px solid rgba(0,255,136,0.4);
-            padding: 10px 14px;
-            min-width: 220px;
-            font-size: 12px;
-        }
-        #engine .row { display: flex; justify-content: space-between; margin: 3px 0; }
-        #engine .bar { height: 6px; background: #001020; border: 1px solid rgba(0,255,136,0.3); margin-top: 4px; }
-        #engine .bar > div { height: 100%; background: var(--hud-green); width: 0%; transition: width 0.1s; }
-
-        /* Flight status (bottom center) */
-        #status {
-            bottom: 20px; left: 50%; transform: translateX(-50%);
-            display: flex; gap: 8px;
-        }
-        .light {
-            padding: 4px 10px; font-size: 11px; font-weight: bold;
-            border: 1px solid rgba(255,255,255,0.2);
-            background: rgba(0,0,0,0.6); color: #555;
-            border-radius: 2px; letter-spacing: 1px;
-        }
-        .light.on { color: #000; background: var(--hud-amber); border-color: var(--hud-amber); box-shadow: 0 0 8px var(--hud-amber); }
-        .light.warn { color: #fff; background: var(--hud-red); border-color: var(--hud-red); box-shadow: 0 0 10px var(--hud-red); }
-
-        /* Controls help (bottom right) */
-        #controls {
-            bottom: 20px; right: 20px;
-            background: rgba(0,15,30,0.75);
-            border: 1px solid rgba(0,255,136,0.4);
-            padding: 10px 14px;
-            font-size: 11px; color: #aac;
-            line-height: 1.6;
-        }
-        #controls b { color: var(--hud-green); }
-        #controls kbd {
-            display: inline-block; min-width: 14px; padding: 1px 5px;
-            background: #001020; border: 1px solid rgba(0,255,136,0.4);
-            color: var(--hud-green); font-family: inherit; font-size: 10px;
-            border-radius: 2px; text-align: center;
-        }
-
-        /* Center reticle */
-        #reticle {
-            top: 50%; left: 50%; transform: translate(-50%, -50%);
-            width: 80px; height: 30px; pointer-events: none;
-        }
-
-        #ap-panel {
-            top: 240px; right: 16px;
-            background: rgba(0,15,30,0.82);
-            border: 1px solid rgba(0,255,136,0.4);
-            padding: 8px 10px;
-            border-radius: 4px;
-            font-size: 12px;
-            min-width: 200px;
-        }
-        #ap-panel .ap-row { display: flex; align-items: center; gap: 4px; margin: 4px 0; }
-        #ap-panel .ap-btn {
-            background: #001020; color: var(--hud-green);
-            border: 1px solid rgba(0,255,136,0.4);
-            padding: 4px 8px;
-            font-family: inherit; font-size: 11px;
-            cursor: pointer; min-width: 46px;
-            letter-spacing: 0.5px;
-        }
-        #ap-panel .ap-btn.on { background: rgba(0,80,40,0.85); color: #fff; box-shadow: 0 0 6px rgba(0,255,136,0.5); }
-        #ap-panel .ap-set { display: flex; align-items: center; gap: 2px; margin-left: auto; }
-        #ap-panel .ap-set button {
-            background: #001020; color: var(--hud-green);
-            border: 1px solid rgba(0,255,136,0.3);
-            padding: 1px 4px;
-            font-family: inherit; font-size: 10px;
-            cursor: pointer; min-width: 18px;
-        }
-        #ap-panel .ap-set span { min-width: 38px; text-align: center; color: var(--hud-amber); font-weight: bold; }
-        #ap-fma {
-            margin-top: 6px; padding: 3px 6px;
-            background: #001020; border: 1px solid rgba(0,255,136,0.3);
-            font-size: 11px; color: var(--hud-amber); min-height: 14px;
-            text-align: center; letter-spacing: 1px;
-        }
-        #sys-panel {
-            bottom: 240px; left: 20px;
-            background: rgba(0,15,30,0.82);
-            border: 1px solid rgba(0,255,136,0.4);
-            padding: 8px 12px;
-            border-radius: 4px;
-            font-size: 12px;
-            min-width: 220px;
-        }
-        #sys-panel .row { display: flex; justify-content: space-between; margin: 3px 0; }
-        #sys-panel .bar { height: 6px; background: #001020; border: 1px solid rgba(0,255,136,0.3); }
-        #sys-panel .bar > div { height: 100%; background: var(--hud-green); width: 70%; transition: width 0.2s; }
-        #sys-panel #sys-fuel-bar { background: linear-gradient(90deg, var(--hud-amber), var(--hud-green)); }
-        #sys-panel #sys-dmg-bar { background: var(--hud-red); width: 0%; }
-        #eng-row .eng-btn {
-            flex: 1; padding: 4px;
-            background: rgba(0,80,40,0.6); color: var(--hud-green);
-            border: 1px solid rgba(0,255,136,0.4);
-            font-family: inherit; font-size: 11px; cursor: pointer;
-        }
-        #eng-row .eng-btn.fail { background: rgba(120,20,20,0.85); color: #fff; border-color: var(--hud-red); }
-        #ils {
-            position: absolute; pointer-events: none;
-            top: 50%; left: 50%; transform: translate(-50%, -50%);
-            width: 320px; height: 320px;
-        }
-        #ils-loc-diamond, #ils-gs-diamond { transition: none; }
-
-        #wind {
-            top: 96px; right: 16px;
-            background: rgba(0,15,30,0.75);
-            border: 1px solid rgba(0,255,136,0.35);
-            padding: 8px 12px;
-            border-radius: 4px;
-            font-size: 13px;
-            text-align: right;
-            min-width: 130px;
-        }
-        #audio-btn {
-            top: 190px; right: 16px;
-            background: rgba(0,15,30,0.75);
-            color: var(--hud-green);
-            border: 1px solid rgba(0,255,136,0.35);
-            padding: 6px 10px;
-            border-radius: 4px;
-            font-family: inherit; font-size: 12px;
-            cursor: pointer;
-            letter-spacing: 0.5px;
-        }
-        #audio-btn.on { background: rgba(0,80,40,0.85); color: #fff; box-shadow: 0 0 8px rgba(0,255,136,0.4); }
-
-        #time-panel {
-            top: 64px; left: 50%; transform: translateX(-50%);
-            background: rgba(0,15,30,0.78);
-            border: 1px solid rgba(0,255,136,0.35);
-            padding: 4px 8px;
-            border-radius: 4px;
-            font-size: 11px;
-            display: flex; align-items: center; gap: 6px;
-            flex-wrap: wrap; justify-content: center;
-            max-width: calc(100vw - 32px);
-        }
-        #time-panel .tp-block { display: flex; align-items: center; gap: 3px; }
-        #time-panel .tp-label { opacity: 0.7; font-size: 10px; letter-spacing: 0.5px; }
-        #time-panel .tp-btns  { display: inline-flex; gap: 2px; }
-        #time-panel .tp-sep   { width: 1px; height: 14px; background: rgba(0,255,136,0.25); }
-        #time-panel .tod-btn {
-            background: #001020; color: var(--hud-green);
-            border: 1px solid rgba(0,255,136,0.3); padding: 2px 5px;
-            font-family: inherit; font-size: 10px; cursor: pointer;
-            line-height: 1.1;
-        }
-        #time-panel .tod-btn.on { background: rgba(0,80,40,0.85); color: #fff; }
-        #time-panel #tod-slider {
-            -webkit-appearance: none; appearance: none;
-            width: 70px; height: 4px; background: #001020;
-            border: 1px solid rgba(0,255,136,0.3); border-radius: 2px;
-            outline: none; margin: 0 2px;
-        }
-        #time-panel #tod-slider::-webkit-slider-thumb {
-            -webkit-appearance: none; appearance: none;
-            width: 10px; height: 10px; border-radius: 50%;
-            background: var(--hud-green); cursor: pointer; border: none;
-        }
-        #time-panel #tod-slider::-moz-range-thumb {
-            width: 10px; height: 10px; border-radius: 50%;
-            background: var(--hud-green); cursor: pointer; border: none;
-        }
-        #tod-clock { color: var(--hud-amber); font-weight: bold; font-size: 12px; }
-
-        #fps-panel {
-            top: 16px; left: 50%; transform: translateX(-50%);
-            margin-top: 64px;
-            background: rgba(0,15,30,0.6);
-            border: 1px solid rgba(0,255,136,0.3);
-            padding: 2px 8px;
-            font-size: 11px;
-            color: var(--hud-amber);
-            border-radius: 3px;
-        }
-        /* Stall warning overlay flash */
-        #stall-flash {
-            position: absolute; inset: 0; pointer-events: none;
-            background: radial-gradient(ellipse at center, transparent 50%, rgba(255,40,40,0.25) 100%);
-            opacity: 0; transition: opacity 0.15s;
-        }
-        #stall-flash.on { opacity: 1; }
-    </style>
+  /* Overlays: pause / help / crash */
+  .overlay{position:fixed;inset:0;z-index:30;background:rgba(4,10,18,.72);backdrop-filter:blur(6px);
+    display:flex;align-items:center;justify-content:center}
+  .overlay .box{background:var(--panel2);border:1px solid var(--line);border-radius:10px;
+    padding:30px 38px;max-width:680px;width:92vw;max-height:88vh;overflow-y:auto}
+  .overlay h2{margin:0 0 6px;font-size:30px;font-weight:300;letter-spacing:.08em}
+  .overlay h2 b{font-weight:800}
+  .overlay .sub{color:var(--dim);margin-bottom:18px;font-size:14px;line-height:1.5}
+  .menu-btn{display:block;width:100%;text-align:left;background:rgba(255,255,255,.06);
+    border:1px solid rgba(255,255,255,.13);color:var(--txt);border-radius:6px;
+    padding:14px 18px;font-size:16px;margin:8px 0}
+  .menu-btn:hover{background:rgba(10,110,209,.4)}
+  .menu-btn small{display:block;color:var(--dim);font-size:12px;margin-top:2px}
+  .help-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 34px;font-size:13.5px;line-height:2}
+  .help-grid .hk{color:#cfe8fa}
+  .help-grid div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid rgba(255,255,255,.06)}
+  @media (max-width:1180px){
+    #menu-grid{grid-template-columns:330px 1fr 280px}
+    #nd-wrap{display:none}
+    #pfd-wrap{width:290px;height:290px}
+  }
+  @media (max-width:860px){
+    #menu-grid{grid-template-columns:1fr;overflow-y:auto}
+    #menu h1{font-size:30px}
+    #pfd-wrap{width:230px;height:230px;left:10px;bottom:10px}
+    #engine-panel{display:none}
+  }
+</style>
 </head>
 <body>
 
-    <div id="hud">
-        <div id="heading" class="panel">
-            <div id="heading-marker">000</div>
-        </div>
-
-        <svg id="attitude" viewBox="-130 -90 260 180">
-            <defs>
-                <clipPath id="adi-clip"><rect x="-90" y="-60" width="180" height="120" rx="6"/></clipPath>
-            </defs>
-            <g clip-path="url(#adi-clip)">
-                <g id="adi-ball">
-                    <rect x="-400" y="-400" width="800" height="400" fill="#3a78b8"/>
-                    <rect x="-400" y="0" width="800" height="400" fill="#5a3a1a"/>
-                    <line x1="-400" y1="0" x2="400" y2="0" stroke="#fff" stroke-width="1.2"/>
-                    <g stroke="#fff" stroke-width="0.8" font-size="8" fill="#fff" font-family="Consolas,monospace">
-                        <line x1="-30" y1="-20" x2="30" y2="-20"/><text x="34" y="-17">10</text><text x="-46" y="-17">10</text>
-                        <line x1="-45" y1="-40" x2="45" y2="-40"/><text x="49" y="-37">20</text><text x="-62" y="-37">20</text>
-                        <line x1="-30" y1="20" x2="30" y2="20"/><text x="34" y="23">10</text><text x="-46" y="23">10</text>
-                        <line x1="-45" y1="40" x2="45" y2="40"/><text x="49" y="43">20</text><text x="-62" y="43">20</text>
-                    </g>
-                </g>
-            </g>
-            <rect x="-90" y="-60" width="180" height="120" rx="6" fill="none" stroke="#00ff88" stroke-width="1"/>
-            <g stroke="#ffb000" stroke-width="2.5" fill="none">
-                <line x1="-60" y1="0" x2="-20" y2="0"/>
-                <line x1="20" y1="0" x2="60" y2="0"/>
-                <circle cx="0" cy="0" r="3" fill="#ffb000"/>
-            </g>
-        </svg>
-
-        <div id="tape-left" class="panel">
-            <div class="tape-label">AIRSPEED (KIAS)</div>
-            <div class="tape-readout"><span id="hud-speed">0</span></div>
-            <div class="tape-sub">M <span id="hud-mach">0.00</span></div>
-        </div>
-
-        <div id="tape-right" class="panel">
-            <div class="tape-label">ALTITUDE (FT)</div>
-            <div class="tape-readout"><span id="hud-alt">0</span></div>
-            <div class="tape-sub">VS <span id="hud-vs">0</span> fpm</div>
-        </div>
-
-        <div id="engine" class="panel">
-            <div class="row"><span>AIRCRAFT</span><span id="hud-model">B737-800</span></div>
-            <div class="row"><span>THROTTLE</span><span id="hud-throttle">0%</span></div>
-            <div class="bar"><div id="hud-throttle-bar"></div></div>
-            <div class="row" style="margin-top:6px;"><span>N1</span><span id="hud-n1">21%</span></div>
-            <div class="bar"><div id="hud-n1-bar"></div></div>
-            <div class="row" style="margin-top:6px;"><span>FLAPS</span><span id="hud-flaps">UP</span></div>
-            <div class="row"><span>GEAR</span><span id="hud-gear">DOWN</span></div>
-            <div class="row"><span>AoA</span><span id="hud-aoa">0.0&deg;</span></div>
-        </div>
-
-        <div id="status">
-            <div class="light" id="lt-gear">GEAR</div>
-            <div class="light" id="lt-flaps">FLAPS</div>
-            <div class="light" id="lt-spoil">SPLR</div>
-            <div class="light" id="lt-stall">STALL</div>
-            <div class="light" id="lt-overspd">OVERSPEED</div>
-        </div>
-
-        <div id="wind" class="panel">
-            <div style="opacity:0.7;font-size:11px;">WIND</div>
-            <div><span id="wind-dir">000</span>°/<span id="wind-spd">0</span> kt</div>
-            <div style="opacity:0.7;font-size:11px;margin-top:4px;">GLD <span id="wind-gld">0</span> kt</div>
-        </div>
-
-        <button id="audio-btn" class="panel" title="Toggle sound">&#x1F50A; AUDIO OFF</button>
-
-        <div id="time-panel" class="panel">
-            <span class="tp-block"><span class="tp-label">TIME</span><span id="tod-clock">12:00</span></span>
-            <input id="tod-slider" type="range" min="0" max="1" step="0.001" value="0.42">
-            <span class="tp-btns">
-                <button id="tod-pause"  class="tod-btn">PAUSE</button>
-                <button id="tod-slow"   class="tod-btn">1x</button>
-                <button id="tod-fast"   class="tod-btn">60x</button>
-                <button id="tod-vfast"  class="tod-btn">600x</button>
-            </span>
-            <span class="tp-sep"></span>
-            <span class="tp-label">WX</span>
-            <span class="tp-btns">
-                <button id="wx-clear"     class="tod-btn">CLR</button>
-                <button id="wx-scattered" class="tod-btn">SCT</button>
-                <button id="wx-broken"    class="tod-btn">BKN</button>
-                <button id="wx-rain"      class="tod-btn">RAIN</button>
-            </span>
-        </div>
-
-        <div id="aircraft-select" class="panel">
-            <label>AIRCRAFT TYPE</label>
-            <select id="planePicker">
-                <option value="737">Boeing 737-800</option>
-                <option value="747">Boeing 747-400</option>
-                <option value="777">Boeing 777-300ER</option>
-                <option value="787">Boeing 787-9</option>
-            </select>
-        </div>
-
-        <div id="ap-panel" class="panel">
-            <div class="ap-row">
-                <button class="ap-btn" id="ap-master">A/P</button>
-                <button class="ap-btn" id="ap-at">A/THR</button>
-                <button class="ap-btn" id="ap-appr">APPR</button>
-            </div>
-            <div class="ap-row">
-                <button class="ap-btn" id="ap-hdg-btn">HDG</button>
-                <span class="ap-set">
-                    <button data-knob="hdg" data-d="-10">&lt;&lt;</button>
-                    <button data-knob="hdg" data-d="-1">&lt;</button>
-                    <span id="ap-hdg-val">000</span>
-                    <button data-knob="hdg" data-d="1">&gt;</button>
-                    <button data-knob="hdg" data-d="10">&gt;&gt;</button>
-                </span>
-            </div>
-            <div class="ap-row">
-                <button class="ap-btn" id="ap-alt-btn">ALT</button>
-                <span class="ap-set">
-                    <button data-knob="alt" data-d="-1000">&lt;&lt;</button>
-                    <button data-knob="alt" data-d="-100">&lt;</button>
-                    <span id="ap-alt-val">3000</span>
-                    <button data-knob="alt" data-d="100">&gt;</button>
-                    <button data-knob="alt" data-d="1000">&gt;&gt;</button>
-                </span>
-            </div>
-            <div class="ap-row">
-                <button class="ap-btn" id="ap-ias-btn">SPD</button>
-                <span class="ap-set">
-                    <button data-knob="ias" data-d="-10">&lt;&lt;</button>
-                    <button data-knob="ias" data-d="-1">&lt;</button>
-                    <span id="ap-ias-val">250</span>
-                    <button data-knob="ias" data-d="1">&gt;</button>
-                    <button data-knob="ias" data-d="10">&gt;&gt;</button>
-                </span>
-            </div>
-            <div class="ap-row">
-                <button class="ap-btn" id="ap-lnav-btn">LNAV</button>
-                <span class="ap-set" style="margin-left:auto;">
-                    <button id="ap-wp-prev">&lt;</button>
-                    <span id="ap-wp-name">---</span>
-                    <button id="ap-wp-next">&gt;</button>
-                </span>
-            </div>
-            <div class="ap-row" id="ap-fma"><span id="ap-fma-text">&nbsp;</span></div>
-        </div>
-
-        <div id="sys-panel" class="panel">
-            <div style="opacity:0.7;font-size:11px;margin-bottom:4px;">SYSTEMS</div>
-            <div class="row"><span>FUEL</span><span id="sys-fuel">0 kg</span></div>
-            <div class="bar"><div id="sys-fuel-bar"></div></div>
-            <div class="row" style="margin-top:6px;"><span>ENDURANCE</span><span id="sys-endur">--:--</span></div>
-            <div class="row"><span>DAMAGE</span><span id="sys-dmg">0%</span></div>
-            <div class="bar"><div id="sys-dmg-bar"></div></div>
-            <div style="opacity:0.7;font-size:11px;margin-top:8px;">ENGINES (click to fail)</div>
-            <div id="eng-row" style="display:flex;gap:4px;margin-top:3px;"></div>
-            <button id="eng-restore" class="tod-btn" style="margin-top:6px;width:100%;">RESTORE ALL</button>
-        </div>
-
-        <!-- ILS deviation needles (overlaid near the ADI) -->
-        <svg id="ils" viewBox="-100 -100 200 200">
-            <g id="ils-loc">
-                <line x1="-70" y1="78" x2="70" y2="78" stroke="rgba(0,255,136,0.4)"/>
-                <circle cx="-50" cy="78" r="2.5" fill="none" stroke="rgba(0,255,136,0.5)"/>
-                <circle cx="-25" cy="78" r="2.5" fill="none" stroke="rgba(0,255,136,0.5)"/>
-                <circle cx="25" cy="78" r="2.5" fill="none" stroke="rgba(0,255,136,0.5)"/>
-                <circle cx="50" cy="78" r="2.5" fill="none" stroke="rgba(0,255,136,0.5)"/>
-                <polygon id="ils-loc-diamond" points="0,73 5,78 0,83 -5,78" fill="#ff4cff" stroke="#fff" stroke-width="0.5"/>
-            </g>
-            <g id="ils-gs">
-                <line x1="78" y1="-70" x2="78" y2="70" stroke="rgba(0,255,136,0.4)"/>
-                <circle cx="78" cy="-50" r="2.5" fill="none" stroke="rgba(0,255,136,0.5)"/>
-                <circle cx="78" cy="-25" r="2.5" fill="none" stroke="rgba(0,255,136,0.5)"/>
-                <circle cx="78" cy="25" r="2.5" fill="none" stroke="rgba(0,255,136,0.5)"/>
-                <circle cx="78" cy="50" r="2.5" fill="none" stroke="rgba(0,255,136,0.5)"/>
-                <polygon id="ils-gs-diamond" points="73,0 78,5 83,0 78,-5" fill="#ff4cff" stroke="#fff" stroke-width="0.5"/>
-            </g>
-        </svg>
-
-        <div id="controls" class="panel">
-            <b>FLIGHT CONTROLS</b><br>
-            <kbd>W</kbd>/<kbd>S</kbd> Pitch &nbsp; <kbd>A</kbd>/<kbd>D</kbd> Roll<br>
-            <kbd>Q</kbd>/<kbd>E</kbd> Rudder (Yaw)<br>
-            <kbd>Shift</kbd>/<kbd>Ctrl</kbd> Throttle &plusmn;<br>
-            <kbd>F</kbd>/<kbd>G</kbd> Flaps down/up &nbsp; <kbd>L</kbd> Gear<br>
-            <kbd>B</kbd> Brakes &nbsp; <kbd>C</kbd> Camera &nbsp; <kbd>R</kbd> Reset
-        </div>
-
-        <div id="stall-flash"></div>
-        <div id="fps-panel" class="panel">FPS <span id="fps-num">--</span></div>
+<!-- ══ MAIN MENU ══ -->
+<div id="menu">
+  <div id="menu-top">
+    <div class="logo"><b>FLIGHT</b> SIMULATOR</div>
+    <nav><span>HOME</span><span class="active">WORLD MAP</span><span>ACTIVITIES</span><span>MARKETPLACE</span></nav>
+    <div class="pilot"><b>BOZO</b>Captain · Kavalan Air</div>
+  </div>
+  <h1>World <b>Map</b></h1>
+  <p class="subtitle">Choose your aircraft, departure and conditions — then take to the skies over Kavalan.</p>
+  <div id="menu-grid">
+    <div class="card" id="aircraft-card">
+      <h2>AIRCRAFT SELECTION</h2>
+      <div class="hint">Three aircraft, each with its own flight model and cockpit.</div>
+      <div id="plane-list"></div>
     </div>
+    <div class="card" id="map-wrap">
+      <h2>DEPARTURE</h2>
+      <div class="hint">Kavalan International (RKAV) and the North Field — click a marker or pick a start below.</div>
+      <canvas id="worldmap" width="900" height="520"></canvas>
+      <div class="start-list" id="start-list"></div>
+    </div>
+    <div class="card" id="cond-card">
+      <h2>FLIGHT CONDITIONS</h2>
+      <div class="cond-label">TIME OF DAY</div>
+      <div id="tod-row"><span id="tod-clock">10:12</span>
+        <input id="tod-slider" type="range" min="0" max="24" step="0.05" value="10.2"></div>
+      <div class="tod-presets">
+        <button data-tod="6.4">🌅 Dawn</button><button data-tod="12">☀ Noon</button>
+        <button data-tod="17.55">🌇 Dusk</button><button data-tod="22.5">🌙 Night</button>
+      </div>
+      <div class="cond-label">WEATHER PRESET</div>
+      <div class="wx-grid" id="wx-grid"></div>
+      <div id="flight-plan"></div>
+    </div>
+  </div>
+  <div id="menu-bottom">
+    <div class="keys">
+      <kbd>↑</kbd><kbd>↓</kbd> pitch · <kbd>←</kbd><kbd>→</kbd> roll · <kbd>Shift</kbd>/<kbd>Ctrl</kbd> throttle ·
+      <kbd>G</kbd> gear · <kbd>F</kbd> flaps · <kbd>C</kbd> camera · <kbd>Z</kbd> autopilot · <kbd>H</kbd> help
+    </div>
+    <button id="fly-btn">FLY</button>
+  </div>
+</div>
 
-    <script type="importmap">
-        {
-            "imports": {
-                "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
-            }
-        }
-    </script>
+<!-- ══ LOADING ══ -->
+<div id="loading" class="hidden">
+  <div class="l-title">FLIGHT SIMULATOR</div>
+  <div class="l-sub" id="load-sub">Preparing your flight…</div>
+  <div id="load-bar-wrap"><div id="load-bar"></div></div>
+  <div id="load-tip"></div>
+</div>
 
+<!-- ══ HUD ══ -->
+<div id="hud" class="hidden">
+  <div id="toolbar">
+    <button id="tb-pause">⏸<span class="tip">Pause (Esc)</span></button>
+    <button id="tb-cam">📷<span class="tip">Camera (C)</span></button>
+    <button id="tb-ap">🧭<span class="tip">Autopilot panel</span></button>
+    <button id="tb-env">🌦<span class="tip">Weather &amp; time</span></button>
+    <button id="tb-yoke">🕹<span class="tip">Mouse yoke (Y)</span></button>
+    <button id="tb-sound">🔊<span class="tip">Sound (M)</span></button>
+    <button id="tb-help">?<span class="tip">Controls (H)</span></button>
+  </div>
+  <div id="cam-label"></div>
+  <div id="message"></div>
+  <div id="big-warning"></div>
+  <div id="fps"></div><div id="simrate"></div>
+  <div id="yoke-cross"></div>
+  <div id="pfd-wrap"><canvas id="pfd" width="352" height="352"></canvas></div>
+  <div id="nd-wrap"><canvas id="nd" width="300" height="300"></canvas></div>
 
-    <script type="module" src="js/main.js"></script>
+  <div id="engine-panel">
+    <h3 id="eng-title">ENGINES · N1 %</h3>
+    <div id="n1-rows"></div>
+    <div id="throttle-track"><div id="throttle-fill"></div></div>
+    <div id="throttle-lab"><span>THROTTLE</span><span id="throttle-val">IDLE</span></div>
+    <div class="sys-grid">
+      <span class="k">FLAPS</span><span class="v" id="sys-flaps">UP</span>
+      <span class="k">GEAR</span><span class="v" id="sys-gear">DOWN</span>
+      <span class="k">TRIM</span><span class="v" id="sys-trim">0.0</span>
+      <span class="k">FUEL</span><span class="v" id="sys-fuel">—</span>
+      <span class="k">AoA</span><span class="v" id="sys-aoa">0.0°</span>
+      <span class="k">G-FORCE</span><span class="v" id="sys-g">1.00</span>
+    </div>
+    <div class="indicators">
+      <div class="ind" id="ind-gear">GEAR</div>
+      <div class="ind" id="ind-brake">BRAKE</div>
+      <div class="ind" id="ind-spoil">SPOILER</div>
+      <div class="ind" id="ind-ap">A/P</div>
+    </div>
+  </div>
+
+  <div class="side-panel hidden" id="ap-panel">
+    <h3>AUTOPILOT · FCU</h3>
+    <div class="ap-row"><button class="ap-btn master" id="ap-master" style="flex:1">AP MASTER (Z)</button></div>
+    <div class="ap-row"><button class="ap-btn" id="ap-hdg-btn">HDG</button>
+      <span class="knob"><button data-k="hdg" data-d="-10">≪</button><button data-k="hdg" data-d="-1">‹</button>
+      <span class="kval" id="ap-hdg-val">360</span>
+      <button data-k="hdg" data-d="1">›</button><button data-k="hdg" data-d="10">≫</button></span></div>
+    <div class="ap-row"><button class="ap-btn" id="ap-alt-btn">ALT</button>
+      <span class="knob"><button data-k="alt" data-d="-1000">≪</button><button data-k="alt" data-d="-100">‹</button>
+      <span class="kval" id="ap-alt-val">5000</span>
+      <button data-k="alt" data-d="100">›</button><button data-k="alt" data-d="1000">≫</button></span></div>
+    <div class="ap-row"><button class="ap-btn" id="ap-spd-btn">SPD</button>
+      <span class="knob"><button data-k="spd" data-d="-10">≪</button><button data-k="spd" data-d="-1">‹</button>
+      <span class="kval" id="ap-spd-val">250</span>
+      <button data-k="spd" data-d="1">›</button><button data-k="spd" data-d="10">≫</button></span></div>
+    <div style="font-size:12px;color:var(--dim);margin-top:8px;line-height:1.5">
+      Engage AP MASTER, then HDG / ALT / SPD modes. Any mode can be used alone.</div>
+  </div>
+
+  <div class="side-panel hidden" id="env-panel">
+    <h3>WEATHER &amp; TIME</h3>
+    <div class="env-row" id="env-wx"></div>
+    <div class="cond-label">TIME OF DAY · <span id="env-clock">10:12</span></div>
+    <input id="env-tod" type="range" min="0" max="24" step="0.05" value="10.2" style="width:100%">
+    <div class="env-row" style="margin-top:10px">
+      <button data-tod="6.4">🌅 Dawn</button><button data-tod="12">☀ Noon</button>
+      <button data-tod="17.55">🌇 Dusk</button><button data-tod="22.5">🌙 Night</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ PAUSE ══ -->
+<div class="overlay hidden" id="pause-overlay">
+  <div class="box">
+    <h2>Flight <b>Paused</b></h2>
+    <div class="sub" id="pause-sub"></div>
+    <button class="menu-btn" id="btn-resume">▶&nbsp; Resume flight<small>Back to the cockpit</small></button>
+    <button class="menu-btn" id="btn-restart">↻&nbsp; Restart flight<small>Same aircraft, departure and conditions</small></button>
+    <button class="menu-btn" id="btn-help2">⌨&nbsp; Controls<small>Keyboard, mouse and camera reference</small></button>
+    <button class="menu-btn" id="btn-menu">🗺&nbsp; Main menu<small>Choose a different aircraft or departure</small></button>
+  </div>
+</div>
+
+<!-- ══ CRASH ══ -->
+<div class="overlay hidden" id="crash-overlay">
+  <div class="box">
+    <h2>💥 Flight <b>Ended</b></h2>
+    <div class="sub" id="crash-sub"></div>
+    <button class="menu-btn" id="btn-crash-restart">↻&nbsp; Fly again<small>Restart from your chosen departure</small></button>
+    <button class="menu-btn" id="btn-crash-menu">🗺&nbsp; Main menu<small>Back to the World Map</small></button>
+  </div>
+</div>
+
+<!-- ══ HELP ══ -->
+<div class="overlay hidden" id="help-overlay">
+  <div class="box">
+    <h2>Flight <b>Controls</b></h2>
+    <div class="sub">Keyboard-first, like MSFS. Drag with the mouse to look around, scroll to zoom.
+      Press <kbd>Y</kbd> for mouse-yoke steering.</div>
+    <div class="help-grid">
+      <div><span class="hk">Pitch (push / pull)</span><span><kbd>↑</kbd>/<kbd>↓</kbd> or <kbd>W</kbd>/<kbd>S</kbd></span></div>
+      <div><span class="hk">Roll</span><span><kbd>←</kbd>/<kbd>→</kbd> or <kbd>A</kbd>/<kbd>D</kbd></span></div>
+      <div><span class="hk">Rudder / nose-wheel</span><span><kbd>Q</kbd> / <kbd>E</kbd></span></div>
+      <div><span class="hk">Throttle</span><span><kbd>Shift</kbd> / <kbd>Ctrl</kbd></span></div>
+      <div><span class="hk">Throttle idle / TOGA</span><span><kbd>1</kbd> / <kbd>4</kbd></span></div>
+      <div><span class="hk">Flaps extend / retract</span><span><kbd>F</kbd> / <kbd>Shift</kbd>+<kbd>F</kbd></span></div>
+      <div><span class="hk">Landing gear</span><span><kbd>G</kbd></span></div>
+      <div><span class="hk">Wheel brakes (hold)</span><span><kbd>B</kbd></span></div>
+      <div><span class="hk">Parking brake</span><span><kbd>Shift</kbd>+<kbd>B</kbd></span></div>
+      <div><span class="hk">Spoilers / speedbrake</span><span><kbd>/</kbd></span></div>
+      <div><span class="hk">Elevator trim</span><span><kbd>Home</kbd> / <kbd>End</kbd></span></div>
+      <div><span class="hk">Autopilot master</span><span><kbd>Z</kbd></span></div>
+      <div><span class="hk">Camera views</span><span><kbd>C</kbd> (cockpit·chase·orbit·wing·tower·flyby)</span></div>
+      <div><span class="hk">Look / orbit · zoom</span><span>drag mouse · wheel</span></div>
+      <div><span class="hk">Mouse yoke</span><span><kbd>Y</kbd></span></div>
+      <div><span class="hk">Lights</span><span><kbd>L</kbd></span></div>
+      <div><span class="hk">Sim rate 1×/2×/4×</span><span><kbd>T</kbd></span></div>
+      <div><span class="hk">Sound on/off</span><span><kbd>M</kbd></span></div>
+      <div><span class="hk">Pause</span><span><kbd>Esc</kbd> or <kbd>P</kbd></span></div>
+      <div><span class="hk">Reset flight</span><span><kbd>R</kbd></span></div>
+    </div>
+    <button class="menu-btn" id="btn-help-close" style="margin-top:18px">Close</button>
+  </div>
+</div>
+
+<div id="debug-out" class="hidden"></div>
+
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module" src="js/main.js"></script>
 </body>
 </html>
