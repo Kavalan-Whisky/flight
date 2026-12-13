@@ -13,7 +13,7 @@ function liverySideTexture(spec) {
   g.fillText(spec.airline, 60, 34);
   g.fillStyle = liv.accent; g.fillRect(0, 92, 1024, 10);
   g.fillStyle = liv.primary; g.fillRect(0, 104, 1024, 5);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.anisotropy = 16;
   return t;
 }
 function panelTexture() {
@@ -55,7 +55,7 @@ function panelTexture() {
   g.fillStyle = '#22262c'; g.fillRect(470, 0, 84, 22);
   g.fillStyle = '#ffb000'; g.font = 'bold 15px Arial'; g.textAlign = 'center';
   g.fillText('A/THR  HDG  ALT', 512, 16);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
 
@@ -308,7 +308,7 @@ export function buildAircraft(spec) {
     const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.42, 12), accentMat);
     spinner.rotation.x = -Math.PI / 2; prop.add(spinner);
     const disc = new THREE.Mesh(new THREE.CircleGeometry(1.1, 28),
-      new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.14, side: THREE.DoubleSide }));
+      new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false }));
     prop.add(disc); parts.propDisc = disc;
     g.add(prop); parts.prop = prop;
     for (const side of [1, -1]) { // exhausts

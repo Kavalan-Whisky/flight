@@ -48,7 +48,7 @@ function canvasTex(w, h, draw) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);
   const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; // grazing-angle runway/terrain shimmer
   return t;
 }
 // numNorth/numSouth: designators at the local -Z / +Z ends. Canvas top maps
@@ -124,12 +124,12 @@ export const world = {
   windsock: null, beacon: null, scene: null,
 };
 const MAT = {
-  asphalt: new THREE.MeshStandardMaterial({ color: 0x3a3e42, roughness: 0.95 }),
-  concrete: new THREE.MeshStandardMaterial({ color: 0x9aa0a4, roughness: 0.9 }),
+  asphalt: new THREE.MeshStandardMaterial({ color: 0x3a3e42, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+  concrete: new THREE.MeshStandardMaterial({ color: 0x9aa0a4, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
   grass: new THREE.MeshStandardMaterial({ color: 0x4d7a38, roughness: 1 }),
   white: new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.6 }),
   dark: new THREE.MeshStandardMaterial({ color: 0x22262a, roughness: 0.8 }),
-  yellow: new THREE.MeshBasicMaterial({ color: 0xf7c948 }),
+  yellow: new THREE.MeshBasicMaterial({ color: 0xf7c948, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
 };
 function flat(w, l, mat, x, z, y = 0.06, rotY = 0) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), mat);
@@ -154,7 +154,8 @@ export function buildWorld(scene) {
   world.sun.shadow.mapSize.set(2048, 2048);
   const sc = world.sun.shadow.camera;
   sc.left = -260; sc.right = 260; sc.top = 260; sc.bottom = -260; sc.far = 4000;
-  world.sun.shadow.bias = -0.0004;
+  world.sun.shadow.bias = -0.0002;
+  world.sun.shadow.normalBias = 0.6; // acne/shimmer on grazing surfaces
   scene.add(world.sun, world.sun.target);
   world.hemi = new THREE.HemisphereLight(0xbdd8f2, 0x4a5d3a, 0.85);
   scene.add(world.hemi);
@@ -163,7 +164,7 @@ export function buildWorld(scene) {
   world.sky = new THREE.Mesh(
     new THREE.SphereGeometry(85000, 24, 14),
     new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, fog: false,
+      side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
       uniforms: {
         top: { value: new THREE.Color(0x2a6fc4) },
         horizon: { value: new THREE.Color(0xcfe4f2) },
@@ -177,8 +178,13 @@ export function buildWorld(scene) {
           vec3 col = mix(horizon, top, pow(max(h,0.0), 0.55));
           float s = max(dot(normalize(vDir), normalize(sunDir)), 0.0);
           col += sunCol * (pow(s, 900.0) * 1.6 + pow(s, 18.0) * 0.22);
+          // hash dither: kills gradient banding in the sky at dusk/night
+          float dith = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898,78.233))) * 43758.5453);
+          col += (dith - 0.5) / 255.0;
           gl_FragColor = vec4(col, 1.0); }`,
     }));
+  world.sky.renderOrder = -10; // drawn first, depthTest off
+  world.sky.frustumCulled = false;
   scene.add(world.sky);
 
   // Stars
@@ -192,7 +198,7 @@ export function buildWorld(scene) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     world.stars = new THREE.Points(geo, new THREE.PointsMaterial({
-      color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, fog: false }));
+      color: 0xffffff, size: 1.3, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false }));
     scene.add(world.stars);
   }
 
@@ -244,8 +250,9 @@ export function buildWorld(scene) {
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(160, 160);
     world.water = new THREE.Mesh(new THREE.PlaneGeometry(150000, 150000),
       new THREE.MeshStandardMaterial({ map: tex, color: 0x9fd4e8, roughness: 0.22,
-        metalness: 0.55, transparent: true, opacity: 0.93 }));
+        metalness: 0.55, transparent: true, opacity: 0.93, depthWrite: false }));
     world.water.rotation.x = -Math.PI / 2; world.water.position.y = -2.5;
+    world.water.renderOrder = 2; // transparent pass: stars < water < clouds < rain
     scene.add(world.water);
   }
 
@@ -263,7 +270,7 @@ function buildAirport(scene) {
   // Grass infield + runway + shoulders
   g.add(flat(760, 3900, MAT.grass, 0, 0, 0.02));
   const rwy = flat(RUNWAY.width, RUNWAY.length,
-    new THREE.MeshStandardMaterial({ map: runwayTexture('18', '36'), roughness: 0.94 }), 0, 0, 0.09);
+    new THREE.MeshStandardMaterial({ map: runwayTexture('18', '36'), roughness: 0.94, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 0, 0, 0.09);
   g.add(rwy);
   g.add(flat(150, 150, MAT.asphalt, 0, -RUNWAY.length / 2 - 40, 0.05)); // blast pads
   g.add(flat(150, 150, MAT.asphalt, 0, RUNWAY.length / 2 + 40, 0.05));
@@ -368,7 +375,7 @@ function buildNorthField(scene) {
   g.rotation.y = -NORTH_FIELD.heading * D2R;
   g.add(flat(240, 1900, MAT.grass, 0, 0, 0.02));
   g.add(flat(NORTH_FIELD.width, NORTH_FIELD.length,
-    new THREE.MeshStandardMaterial({ map: runwayTexture('22', '04'), roughness: 0.95 }), 0, 0, 0.09));
+    new THREE.MeshStandardMaterial({ map: runwayTexture('22', '04'), roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 0, 0, 0.09));
   g.add(flat(160, 320, MAT.concrete, 130, 200, 0.05));
   g.add(box(46, 11, 34, new THREE.MeshStandardMaterial({ color: 0xc7b299, roughness: 0.85 }), 170, 5.5, 260));
   g.add(box(30, 8, 22, new THREE.MeshStandardMaterial({ color: 0x9db3a8, roughness: 0.85 }), 165, 4, 150));
@@ -448,6 +455,7 @@ function buildClouds(scene) {
       950 + layer * 750 + Math.random() * 500, (Math.random() - 0.5) * 56000);
     const s = 1500 + Math.random() * 3200;
     sp.scale.set(s, s * 0.46, 1);
+    sp.renderOrder = 20;
     sp.userData = { baseY: sp.position.y, layer };
     world.clouds.push(sp); scene.add(sp);
   }
@@ -459,8 +467,8 @@ function buildRain(scene) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   world.rain = new THREE.Points(geo, new THREE.PointsMaterial({
-    color: 0xaac8dd, size: 0.55, transparent: true, opacity: 0.55 }));
-  world.rain.visible = false; world.rain.frustumCulled = false;
+    color: 0xaac8dd, size: 0.55, transparent: true, opacity: 0.55, depthWrite: false }));
+  world.rain.visible = false; world.rain.frustumCulled = false; world.rain.renderOrder = 21;
   scene.add(world.rain);
 }
 
@@ -520,7 +528,8 @@ export function applyEnvironment() {
 }
 
 // ── Per-frame world animation ────────────────────────────────────────────
-export function updateWorld(dt, t) {
+const _sv1 = new THREE.Vector3(), _sv2 = new THREE.Vector3(), _sv3 = new THREE.Vector3();
+export function updateWorld(dt, t, focus = S.pos) {
   const wx = WEATHER[S.weather];
   const wind = windVector();
   for (const c of world.clouds) {
@@ -528,7 +537,7 @@ export function updateWorld(dt, t) {
     c.position.x += wind.x * dt * 0.55; c.position.z += wind.z * dt * 0.55;
     // wrap clouds in a box around the aircraft
     for (const ax of ['x', 'z']) {
-      const d = c.position[ax] - S.pos[ax];
+      const d = c.position[ax] - focus[ax];
       if (d > 30000) c.position[ax] -= 60000; else if (d < -30000) c.position[ax] += 60000;
     }
   }
@@ -547,7 +556,7 @@ export function updateWorld(dt, t) {
     p.mat.color.setHex(p.i < whites ? 0xffffff : 0xff2a1e);
   }
   if (world.rain.visible) {
-    world.rain.position.set(S.pos.x, S.pos.y - 20, S.pos.z);
+    world.rain.position.set(focus.x, focus.y - 20, focus.z);
     const p = world.rain.geometry.attributes.position;
     for (let i = 0; i < p.count; i++) {
       let y = p.getY(i) - dt * 55;
@@ -556,12 +565,22 @@ export function updateWorld(dt, t) {
     }
     p.needsUpdate = true;
   }
-  // keep shadow frustum + sky centred on the aircraft
+  // Keep shadow frustum + sky centred on the (interpolated) aircraft.
+  // The shadow centre is snapped to the shadow-map texel grid in light
+  // space; an unsnapped frustum sliding continuously makes shadow
+  // edges crawl/shimmer every frame.
   const sunDir = sunDirection(S.timeOfDay);
-  world.sun.position.copy(S.pos).addScaledVector(sunDir, 2200);
-  world.sun.target.position.copy(S.pos);
-  world.sky.position.copy(S.pos);
-  world.stars.position.copy(S.pos);
+  const texel = 520 / 2048;
+  const right = _sv1.set(0, 1, 0).cross(sunDir).normalize();
+  const up2 = _sv2.copy(sunDir).cross(right).normalize();
+  const snapped = _sv3.set(0, 0, 0)
+    .addScaledVector(right, Math.round(focus.dot(right) / texel) * texel)
+    .addScaledVector(up2, Math.round(focus.dot(up2) / texel) * texel)
+    .addScaledVector(sunDir, focus.dot(sunDir));
+  world.sun.position.copy(snapped).addScaledVector(sunDir, 2200);
+  world.sun.target.position.copy(snapped);
+  world.sky.position.copy(focus);
+  world.stars.position.copy(focus);
 }
 
 export function windVector() {

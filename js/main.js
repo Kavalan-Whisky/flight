@@ -13,22 +13,39 @@ window.addEventListener('error', e => { $('debug-out').textContent += `ERROR: ${
 window.addEventListener('unhandledrejection', e => { $('debug-out').textContent += `REJECTION: ${e.reason}\n`; });
 
 // ── Renderer / scene ─────────────────────────────────────────────────────
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
-renderer.setSize(innerWidth, innerHeight);
+// desynchronized:false keeps presentation vsync'd (no partial-frame
+// scanout tearing); stencil unused. Pixel ratio capped for perf but
+// re-applied when the display scaling / monitor changes.
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance',
+  desynchronized: false, stencil: false });
+const PIXEL_RATIO_CAP = 1.5;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.domElement.className = 'webgl';
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 160000);
+// near/far tightened from 0.1/160000 (depth precision -> z-fighting on
+// ground decals); near is adjusted per camera mode in updateCamera.
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.35, 110000);
 camera.position.set(700, 160, 900);
-addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-});
+function applySize() {
+  const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, PIXEL_RATIO_CAP));
+  renderer.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+applySize();
+addEventListener('resize', applySize);
+addEventListener('orientationchange', applySize);
+// devicePixelRatio changes (dragging between monitors / OS scaling)
+// do not always fire resize: watch the resolution media query.
+(function watchDpr() {
+  const mq = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+  mq.addEventListener('change', () => { applySize(); watchDpr(); }, { once: true });
+})();
 
 buildWorld(scene);
 
@@ -210,6 +227,7 @@ function startFlight() {
 }
 function beginFlight() {
   resetToStart(S.startId);
+  snapRenderState();
   camPosSmooth.copy(S.pos).add(new THREE.Vector3(
     -Math.sin(S.heading) * S.spec.length * 1.25,
     S.spec.length * 0.34,
@@ -234,6 +252,7 @@ function toMenu() {
   $('crash-overlay').classList.add('hidden');
   $('menu').classList.remove('hidden');
   resetToStart('gate', false); S.mode = 'menu';
+  snapRenderState();
   buildMenu(); updateFlightPlan(); drawWorldMap();
 }
 function pauseFlight(on) {
@@ -441,8 +460,8 @@ const camPosSmooth = new THREE.Vector3(700, 160, 900);
 let flybyAnchor = null, menuAngle = 0;
 function updateCamera(dt, t) {
   const spec = S.spec, L = spec.length;
-  player.group.position.copy(S.pos);
-  player.group.quaternion.copy(aircraftQuaternion(new THREE.Quaternion()));
+  player.group.position.copy(R.pos);
+  player.group.quaternion.copy(R.quat);
   player.parts.panel.visible = S.cameraMode === 0 && S.mode !== 'menu';
 
   if (S.mode === 'menu') {
@@ -453,13 +472,15 @@ function updateCamera(dt, t) {
     camera.fov = lerp(camera.fov, 55, dt * 2); camera.updateProjectionMatrix();
     return;
   }
-  const q = player.group.quaternion;
-  const fwd = forwardVector(_v3);
-  let targetFov = 62;
+  const q = R.quat;
+  const fwd = _v3.set(Math.sin(R.heading) * Math.cos(R.pitch), Math.sin(R.pitch),
+    -Math.cos(R.heading) * Math.cos(R.pitch));
+  let targetFov = 62, nearTarget = 2;
   switch (S.cameraMode) {
     case 0: { // cockpit, left seat
       const eye = new THREE.Vector3(spec.kind === 'jet' ? -0.82 : 0, spec.radius * 0.58, -L * 0.355);
-      camera.position.copy(S.pos).add(eye.applyQuaternion(q));
+      camera.position.copy(R.pos).add(eye.applyQuaternion(q));
+      nearTarget = 0.2;
       const look = new THREE.Vector3(Math.sin(S.lookYaw), Math.tan(S.lookPitch) - 0.045, -Math.cos(S.lookYaw))
         .normalize().applyQuaternion(q);
       camera.lookAt(_v1.copy(camera.position).add(look));
@@ -468,29 +489,30 @@ function updateCamera(dt, t) {
     }
     case 1: { // chase
       const dist = L * 1.25 * S.camDist;
-      const back = new THREE.Vector3(Math.sin(S.heading + S.lookYaw), 0, -Math.cos(S.heading + S.lookYaw));
-      _v1.copy(S.pos).addScaledVector(back, -dist);
-      _v1.y = S.pos.y + L * 0.34 * S.camDist + S.lookPitch * -dist * 0.7;
+      const back = new THREE.Vector3(Math.sin(R.heading + S.lookYaw), 0, -Math.cos(R.heading + S.lookYaw));
+      _v1.copy(R.pos).addScaledVector(back, -dist);
+      _v1.y = R.pos.y + L * 0.34 * S.camDist + S.lookPitch * -dist * 0.7;
       _v1.y = Math.max(_v1.y, terrainHeight(_v1.x, _v1.z) + 2.2);
       if (camPosSmooth.distanceTo(_v1) > dist * 2.6) camPosSmooth.copy(_v1);
       else camPosSmooth.lerp(_v1, 1 - Math.exp(-dt * 4.2));
       camera.position.copy(camPosSmooth);
-      camera.lookAt(_v2.copy(S.pos).addScaledVector(fwd, L * 0.7).add(_v1.set(0, L * 0.06, 0)));
+      camera.lookAt(_v2.copy(R.pos).addScaledVector(fwd, L * 0.7).add(_v1.set(0, L * 0.06, 0)));
       break;
     }
     case 2: { // orbit
       const dist = L * 1.5 * S.camDist;
-      const yaw = S.heading + Math.PI + S.orbitYaw;
+      const yaw = R.heading + Math.PI + S.orbitYaw;
       camera.position.set(
-        S.pos.x + Math.sin(yaw) * Math.cos(S.orbitPitch) * dist,
-        Math.max(S.pos.y + Math.sin(S.orbitPitch) * dist, terrainHeight(S.pos.x, S.pos.z) + 2),
-        S.pos.z - Math.cos(yaw) * Math.cos(S.orbitPitch) * dist);
-      camera.lookAt(S.pos);
+        R.pos.x + Math.sin(yaw) * Math.cos(S.orbitPitch) * dist,
+        Math.max(R.pos.y + Math.sin(S.orbitPitch) * dist, terrainHeight(R.pos.x, R.pos.z) + 2),
+        R.pos.z - Math.cos(yaw) * Math.cos(S.orbitPitch) * dist);
+      camera.lookAt(R.pos);
       break;
     }
     case 3: { // wing view
       const eye = new THREE.Vector3(spec.span * 0.16, spec.radius * 0.95, spec.wingZ + 2.4);
-      camera.position.copy(S.pos).add(eye.applyQuaternion(q));
+      camera.position.copy(R.pos).add(eye.applyQuaternion(q));
+      nearTarget = 0.5;
       const look = new THREE.Vector3(0.85, -0.16, -0.5).normalize().applyQuaternion(q);
       camera.lookAt(_v1.copy(camera.position).add(look));
       targetFov = 66;
@@ -498,34 +520,38 @@ function updateCamera(dt, t) {
     }
     case 4: { // tower
       camera.position.set(430, 64, 620);
-      camera.lookAt(S.pos);
-      const d = camera.position.distanceTo(S.pos);
+      camera.lookAt(R.pos);
+      const d = camera.position.distanceTo(R.pos);
       targetFov = clamp(2400 / Math.max(d, 60), 9, 55);
       break;
     }
     case 5: { // flyby
       if (!flybyAnchor || S.pos.distanceTo(flybyAnchor) < 60 ||
           _v1.copy(S.pos).sub(flybyAnchor).dot(fwd) > 260) {
-        flybyAnchor = S.pos.clone().addScaledVector(fwd, 950);
-        flybyAnchor.x += Math.cos(S.heading) * 130;
-        flybyAnchor.z += Math.sin(S.heading) * 130;
-        flybyAnchor.y = Math.max(S.pos.y + 12, terrainHeight(flybyAnchor.x, flybyAnchor.z) + 16);
+        flybyAnchor = R.pos.clone().addScaledVector(fwd, 950);
+        flybyAnchor.x += Math.cos(R.heading) * 130;
+        flybyAnchor.z += Math.sin(R.heading) * 130;
+        flybyAnchor.y = Math.max(R.pos.y + 12, terrainHeight(flybyAnchor.x, flybyAnchor.z) + 16);
       }
       camera.position.copy(flybyAnchor);
-      camera.lookAt(S.pos);
+      camera.lookAt(R.pos);
       targetFov = 46;
       break;
     }
   }
   targetFov += clamp((S.iasKt - 220) / 60, 0, 5);
+  let projDirty = false;
   if (Math.abs(camera.fov - targetFov) > 0.05) {
     camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 3));
-    camera.updateProjectionMatrix();
+    projDirty = true;
   }
+  if (Math.abs(camera.near - nearTarget) > 0.01) { camera.near = nearTarget; projDirty = true; }
+  if (projDirty) camera.updateProjectionMatrix();
 }
 
 // ── HUD ──────────────────────────────────────────────────────────────────
 function buildEngineRows() {
+  for (const k in hudCache) delete hudCache[k]; // rows are rebuilt below
   const jet = S.spec.kind === 'jet';
   $('eng-title').textContent = jet ? 'ENGINES · N1 %' : 'ENGINE · RPM';
   $('n1-rows').innerHTML = Array.from({ length: S.spec.engines }, (_, i) => `
@@ -533,49 +559,99 @@ function buildEngineRows() {
     <div class="n1-bar"><div class="n1-fill" id="n1-fill-${i}"></div></div>
     <span class="n1-val" id="n1-val-${i}">—</span></div>`).join('');
 }
-let hudLastDom = 0;
+const pfdCtx = $('pfd').getContext('2d'), ndCtx = $('nd').getContext('2d');
+let hudLastDom = 0, instrDpr = 0;
+const hudCache = {};
+function hudText(id, val) {
+  if (hudCache[id] === val) return;
+  hudCache[id] = val; $(id).textContent = val;
+}
+function hudStyle(id, prop, val) {
+  const k = id + ':' + prop;
+  if (hudCache[k] === val) return;
+  hudCache[k] = val; $(id).style[prop] = val;
+}
 function updateHUD() {
   const nowMs = performance.now();
-  // Instruments every frame: throttling them made the ND map twitch.
-  drawPFD($('pfd').getContext('2d'), 352, 352);
-  drawND($('nd').getContext('2d'), 300, 300);
+  // Instruments every frame (throttling made the ND twitch), backed at
+  // device-pixel resolution so they stay sharp on scaled displays.
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  if (dpr !== instrDpr) {
+    instrDpr = dpr;
+    for (const [id, sz] of [['pfd', 352], ['nd', 300]]) {
+      const c = $(id); c.width = Math.round(sz * dpr); c.height = Math.round(sz * dpr);
+    }
+  }
+  pfdCtx.setTransform(dpr, 0, 0, dpr, 0, 0); drawPFD(pfdCtx, 352, 352);
+  ndCtx.setTransform(dpr, 0, 0, dpr, 0, 0); drawND(ndCtx, 300, 300);
   if (nowMs - hudLastDom < 110) return;
   hudLastDom = nowMs;
   const jet = S.spec.kind === 'jet';
   for (let i = 0; i < S.spec.engines; i++) {
-    const fill = $('n1-fill-' + i), val = $('n1-val-' + i);
-    if (fill) fill.style.width = clamp(S.n1 * 100, 0, 100) + '%';
-    if (val) val.textContent = jet ? (S.n1 * 100).toFixed(1) : Math.round(S.n1 * 2400);
+    hudStyle('n1-fill-' + i, 'width', clamp(S.n1 * 100, 0, 100).toFixed(1) + '%');
+    hudText('n1-val-' + i, jet ? (S.n1 * 100).toFixed(1) : String(Math.round(S.n1 * 2400)));
   }
-  $('throttle-fill').style.width = S.throttle * 100 + '%';
-  $('throttle-val').textContent = S.throttle < 0.02 ? 'IDLE' :
-    S.throttle > 0.97 ? 'TOGA' : Math.round(S.throttle * 100) + '%';
-  $('sys-flaps').textContent = S.flapsIdx === 0 ? 'UP' : S.spec.flaps[S.flapsIdx] + '°';
-  $('sys-gear').textContent = !jet ? 'FIXED' :
-    S.gearPos > 0.95 ? 'DOWN' : S.gearPos < 0.05 ? 'UP' : 'TRANSIT';
-  $('sys-trim').textContent = (S.trim >= 0 ? '+' : '') + (S.trim * 10).toFixed(1);
-  $('sys-fuel').textContent = Math.round(S.fuelKg).toLocaleString() + ' kg';
-  $('sys-aoa').textContent = S.aoaDeg.toFixed(1) + '°';
-  $('sys-g').textContent = S.gForce.toFixed(2);
-  $('ind-gear').className = 'ind' + (S.gearPos > 0.95 ? ' on' : S.gearPos > 0.05 ? ' warn' : '');
-  $('ind-brake').className = 'ind' + ((S.brakes || S.parkingBrake) ? ' warn' : '');
-  $('ind-brake').textContent = S.parkingBrake ? 'PARK BRK' : 'BRAKE';
-  $('ind-spoil').className = 'ind' + (S.spoilerPos > 0.5 ? ' warn' : '');
-  $('ind-ap').className = 'ind' + (S.ap.on ? ' on' : '');
-  const msg = $('message');
+  hudStyle('throttle-fill', 'width', (S.throttle * 100).toFixed(1) + '%');
+  hudText('throttle-val', S.throttle < 0.02 ? 'IDLE' :
+    S.throttle > 0.97 ? 'TOGA' : Math.round(S.throttle * 100) + '%');
+  hudText('sys-flaps', S.flapsIdx === 0 ? 'UP' : S.spec.flaps[S.flapsIdx] + '°');
+  hudText('sys-gear', !jet ? 'FIXED' :
+    S.gearPos > 0.95 ? 'DOWN' : S.gearPos < 0.05 ? 'UP' : 'TRANSIT');
+  hudText('sys-trim', (S.trim >= 0 ? '+' : '') + (S.trim * 10).toFixed(1));
+  hudText('sys-fuel', Math.round(S.fuelKg).toLocaleString() + ' kg');
+  hudText('sys-aoa', S.aoaDeg.toFixed(1) + '°');
+  hudText('sys-g', S.gForce.toFixed(2));
+  const ind = (id, cls, txt) => {
+    if (hudCache[id + ':cls'] !== cls) { hudCache[id + ':cls'] = cls; $(id).className = cls; }
+    if (txt != null) hudText(id, txt);
+  };
+  ind('ind-gear', 'ind' + (S.gearPos > 0.95 ? ' on' : S.gearPos > 0.05 ? ' warn' : ''));
+  ind('ind-brake', 'ind' + ((S.brakes || S.parkingBrake) ? ' warn' : ''),
+    S.parkingBrake ? 'PARK BRK' : 'BRAKE');
+  ind('ind-spoil', 'ind' + (S.spoilerPos > 0.5 ? ' warn' : ''));
+  ind('ind-ap', 'ind' + (S.ap.on ? ' on' : ''));
   const showMsg = performance.now() / 1000 < S.messageUntil;
-  msg.textContent = showMsg ? S.message : '';
-  msg.style.opacity = showMsg ? 1 : 0;
+  hudText('message', showMsg ? S.message : '');
+  hudStyle('message', 'opacity', showMsg ? '1' : '0');
   const warn = S.stall ? 'STALL' : S.gpws || S.warning;
-  const bw = $('big-warning');
-  bw.style.display = warn && S.mode === 'flying' ? 'block' : 'none';
-  bw.textContent = warn || '';
-  $('simrate').textContent = S.simRate > 1 ? `SIM ${S.simRate}×` : '';
+  hudStyle('big-warning', 'display', warn && S.mode === 'flying' ? 'block' : 'none');
+  hudText('big-warning', warn || '');
+  hudText('simrate', S.simRate > 1 ? `SIM ${S.simRate}×` : '');
 }
 
 // ── Main loop ────────────────────────────────────────────────────────────
+// Physics runs at a fixed 60 Hz; rendering interpolates between the last
+// two physics states. Without this, motion advances in 16.7 ms steps
+// regardless of display refresh (120/144 Hz panels repeat frames
+// unevenly, 50/75 Hz beat against it) — the classic judder users
+// describe as screen tearing.
 const FIXED = 1 / 60;
 let lastT = performance.now(), accum = 0, fpsCount = 0, fpsT = performance.now();
+let prevState = null, renderAlpha = 1;
+const R = { pos: S.pos.clone(), heading: S.heading, pitch: S.pitch, bank: S.bank,
+            quat: new THREE.Quaternion() };
+function captureState() {
+  return { pos: S.pos.clone(), heading: S.heading, pitch: S.pitch, bank: S.bank };
+}
+function snapRenderState() { prevState = captureState(); renderAlpha = 1; }
+const _euler = new THREE.Euler();
+function angleLerp(a, b, t) {
+  let d = (b - a) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2; else if (d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
+}
+function computeRenderState() {
+  if (!prevState || S.mode !== 'flying' || renderAlpha >= 1) {
+    R.pos.copy(S.pos); R.heading = S.heading; R.pitch = S.pitch; R.bank = S.bank;
+  } else {
+    R.pos.lerpVectors(prevState.pos, S.pos, renderAlpha);
+    R.heading = angleLerp(prevState.heading, S.heading, renderAlpha);
+    R.pitch = lerp(prevState.pitch, S.pitch, renderAlpha);
+    R.bank = lerp(prevState.bank, S.bank, renderAlpha);
+  }
+  _euler.set(R.pitch, -R.heading, -R.bank, 'YXZ');
+  R.quat.setFromEuler(_euler);
+}
 function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.1, (now - lastT) / 1000);
@@ -585,18 +661,28 @@ function loop(now) {
     pollInput(dt);
     accum += dt * S.simRate;
     let steps = 0;
-    while (accum >= FIXED && steps < 16) { stepPhysics(FIXED); accum -= FIXED; steps++; }
+    while (accum >= FIXED && steps < 16) {
+      prevState = captureState();
+      stepPhysics(FIXED);
+      accum -= FIXED; steps++;
+    }
     if (steps === 16) accum = 0;
+    renderAlpha = clamp(accum / FIXED, 0, 1);
   } else if (S.mode === 'crashed') {
+    prevState = captureState();
     stepPhysics(dt);
+    renderAlpha = 1;
+  } else {
+    renderAlpha = 1;
   }
+  computeRenderState();
   // AI traffic circling the field
   {
-    const a = t * 0.045, R = 5200;
-    aiPlane.group.position.set(Math.cos(a) * R, 640 + Math.sin(t * 0.11) * 40, Math.sin(a) * R);
+    const a = t * 0.045, Rr = 5200;
+    aiPlane.group.position.set(Math.cos(a) * Rr, 640 + Math.sin(t * 0.11) * 40, Math.sin(a) * Rr);
     aiPlane.group.rotation.set(0, -a - Math.PI, 0.32, 'YXZ');
   }
-  updateWorld(dt, t);
+  updateWorld(dt, t, R.pos);
   updateCamera(dt, t);
   updateAircraftModel(player, dt, t);
   if (S.mode !== 'menu') updateHUD();
@@ -604,7 +690,7 @@ function loop(now) {
   renderer.render(scene, camera);
   fpsCount++;
   if (now - fpsT > 600) {
-    $('fps').textContent = Math.round(fpsCount * 1000 / (now - fpsT)) + ' FPS';
+    hudText('fps', Math.round(fpsCount * 1000 / (now - fpsT)) + ' FPS');
     fpsCount = 0; fpsT = now;
   }
 }
@@ -636,10 +722,14 @@ function snapshot() {
     gearPos: +S.gearPos.toFixed(2), flapsIdx: S.flapsIdx,
     pos: S.pos.toArray().map(v => Math.round(v)),
     touchdownVs: S.touchdownVs == null ? null : Math.round(S.touchdownVs),
+    renderAlpha: +renderAlpha.toFixed(3),
+    renderPos: R.pos.toArray().map(v => +v.toFixed(2)),
   };
 }
 window.__sim = {
   S, snapshot, setCamera, setTimeOfDay, setWeather,
+  renderState: () => ({ alpha: renderAlpha, pos: R.pos.toArray(),
+    heading: R.heading, pitch: R.pitch, bank: R.bank }),
   start(startId = S.startId, aircraftId) {
     if (aircraftId && aircraftId !== S.aircraftId) setAircraft(aircraftId);
     S.startId = startId;
