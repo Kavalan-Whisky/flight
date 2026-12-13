@@ -163,11 +163,32 @@ function tape(ctx, x, y, w, h, value, minor, major, fmt, opts = {}) {
   ctx.fillText(opts.label || '', x + w / 2, y - h * 0.005 + 2);
 }
 
+// ND display state, smoothed so the map/rose glide instead of twitching
+// with every physics step and frame-pacing hiccup.
+const ndDisp = { hdg: null, x: 0, z: 0, t: 0 };
+function ndSmoothed() {
+  const now = performance.now() / 1000;
+  const dt = Math.min(0.1, Math.max(0, now - ndDisp.t));
+  ndDisp.t = now;
+  const hdg = headingDeg();
+  const jump = Math.hypot(S.pos.x - ndDisp.x, S.pos.z - ndDisp.z);
+  if (ndDisp.hdg === null || jump > 3000 || Math.abs(angDiff(hdg, ndDisp.hdg)) > 90) {
+    ndDisp.hdg = hdg; ndDisp.x = S.pos.x; ndDisp.z = S.pos.z;
+  } else {
+    const a = 1 - Math.exp(-dt * 7);           // ~0.14 s time constant
+    ndDisp.hdg = ((ndDisp.hdg + angDiff(hdg, ndDisp.hdg) * a) % 360 + 360) % 360;
+    ndDisp.x += (S.pos.x - ndDisp.x) * a;
+    ndDisp.z += (S.pos.z - ndDisp.z) * a;
+  }
+  return ndDisp;
+}
+
 export function drawND(ctx, w, h) {
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = '#070b10'; ctx.fillRect(0, 0, w, h);
   const cx = w / 2, cy = h * 0.58, R = Math.min(w, h) * 0.44;
-  const hdg = headingDeg();
+  const disp = ndSmoothed();
+  const hdg = disp.hdg;
   const rangeM = 16000, pxPerM = R / rangeM;
   ctx.save();
   ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.clip();
@@ -177,7 +198,7 @@ export function drawND(ctx, w, h) {
   for (const f of [0.33, 0.66, 1]) { ctx.beginPath(); ctx.arc(cx, cy, R * f, 0, 7); ctx.stroke(); }
   // coastline hint (west) + city blob (east), rotated by heading
   const plot = (wx, wz) => {
-    const dx = wx - S.pos.x, dz = wz - S.pos.z;
+    const dx = wx - disp.x, dz = wz - disp.z;
     const th = -hdg * Math.PI / 180;
     const rx = dx * Math.cos(th) - dz * Math.sin(th);
     const rz = dx * Math.sin(th) + dz * Math.cos(th);
@@ -224,7 +245,13 @@ export function drawND(ctx, w, h) {
     if (d % 30 === 0) {
       const label = d === 0 ? 'N' : d === 90 ? 'E' : d === 180 ? 'S' : d === 270 ? 'W' : String(d / 10);
       ctx.fillStyle = d === 0 ? '#39d353' : '#fff';
-      ctx.fillText(label, Math.cos(th) * R * 0.76, Math.sin(th) * R * 0.76);
+      // Counter-rotate so labels stay upright at any heading (real NDs
+      // never show upside-down compass numbers).
+      ctx.save();
+      ctx.translate(Math.cos(th) * R * 0.76, Math.sin(th) * R * 0.76);
+      ctx.rotate(hdg * Math.PI / 180);
+      ctx.fillText(label, 0, 0);
+      ctx.restore();
     }
   }
   ctx.restore();

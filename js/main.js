@@ -533,14 +533,12 @@ function buildEngineRows() {
     <div class="n1-bar"><div class="n1-fill" id="n1-fill-${i}"></div></div>
     <span class="n1-val" id="n1-val-${i}">—</span></div>`).join('');
 }
-let hudLastPfd = 0, hudLastDom = 0;
+let hudLastDom = 0;
 function updateHUD() {
   const nowMs = performance.now();
-  if (nowMs - hudLastPfd > 33) {
-    hudLastPfd = nowMs;
-    drawPFD($('pfd').getContext('2d'), 352, 352);
-    drawND($('nd').getContext('2d'), 300, 300);
-  }
+  // Instruments every frame: throttling them made the ND map twitch.
+  drawPFD($('pfd').getContext('2d'), 352, 352);
+  drawND($('nd').getContext('2d'), 300, 300);
   if (nowMs - hudLastDom < 110) return;
   hudLastDom = nowMs;
   const jet = S.spec.kind === 'jet';
